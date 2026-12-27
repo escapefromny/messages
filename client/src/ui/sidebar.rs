@@ -11,7 +11,7 @@ use gpui_component::skeleton::Skeleton;
 use crate::api::Conversation;
 use crate::title_bar;
 use crate::ui::MessagesApp;
-use crate::ui::format::{avatar_fg, format_time_ms, initials, parse_hex_color};
+use crate::ui::format::{avatar_fg, format_sidebar_time, initials, parse_hex_color};
 
 pub fn render_sidebar(
     app: &MessagesApp,
@@ -201,7 +201,7 @@ fn render_row(
                             div()
                                 .text_size(px(11.0))
                                 .text_color(p.muted_fg)
-                                .child(format_time_ms(conv.last_message_at_ms)),
+                                .child(format_sidebar_time(conv.last_message_at_ms)),
                         ),
                 )
                 .child(

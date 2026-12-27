@@ -12,6 +12,9 @@ use crate::title_bar;
 use crate::ui::MessagesApp;
 use crate::ui::bubble::render_bubble;
 use crate::ui::composer::render_composer;
+use crate::ui::format::format_thread_divider;
+
+const TIME_DIVIDER_GAP_MS: i64 = 15 * 60 * 1000;
 
 pub fn render_thread(
     app: &MessagesApp,
@@ -198,9 +201,30 @@ fn render_messages(
         .and_then(|c| app.messages.get(&c.id))
         .map(Vec::as_slice)
         .unwrap_or(&[]);
-    let mut bubbles = Vec::with_capacity(msgs.len());
-    for msg in msgs.iter().rev() {
-        bubbles.push(render_bubble(app, msg, is_group, cx));
+    let mut items: Vec<gpui::AnyElement> = Vec::with_capacity(msgs.len() * 2);
+    let mut prev_ts_ms: Option<i64> = None;
+    let total = msgs.len();
+    for (idx, msg) in msgs.iter().rev().enumerate() {
+        let show_divider = match prev_ts_ms {
+            None => msg.timestamp_ms > 0,
+            Some(prev) => msg.timestamp_ms - prev >= TIME_DIVIDER_GAP_MS,
+        };
+        if show_divider {
+            items.push(
+                div()
+                    .w_full()
+                    .py(px(6.0))
+                    .flex()
+                    .justify_center()
+                    .text_size(px(11.0))
+                    .text_color(p.muted_fg)
+                    .child(format_thread_divider(msg.timestamp_ms))
+                    .into_any_element(),
+            );
+        }
+        prev_ts_ms = Some(msg.timestamp_ms);
+        let is_last = idx + 1 == total;
+        items.push(render_bubble(app, msg, is_group, is_last, cx).into_any_element());
     }
 
     let inner = div()
@@ -210,7 +234,7 @@ fn render_messages(
         .flex_col()
         .justify_end()
         .gap(px(8.0))
-        .children(bubbles)
+        .children(items)
         .when(active.is_some() && msgs.is_empty(), |el| {
             let conv = active.expect("checked is_some");
             let loaded = app.messages.contains_key(&conv.id);

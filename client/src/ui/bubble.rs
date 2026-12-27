@@ -11,7 +11,7 @@ use gpui_component::message::{
 
 use crate::api::Message;
 use crate::ui::context_menu;
-use crate::ui::format::format_time_ms;
+use crate::ui::format::format_clock_time;
 use crate::ui::links;
 use crate::ui::{MediaState, MessagesApp};
 
@@ -19,6 +19,7 @@ pub fn render_bubble(
     app: &MessagesApp,
     msg: &Message,
     is_group: bool,
+    is_last: bool,
     cx: &mut Context<MessagesApp>,
 ) -> impl IntoElement + use<> {
     let p = &app.appearance.palette;
@@ -117,10 +118,18 @@ pub fn render_bubble(
         );
     }
 
+    let show_meta = is_last
+        || selected
+        || (msg.from_me && matches!(msg.status.as_str(), "sending" | "failed"));
+    let has_reactions = !msg.reactions.is_empty();
+    if !show_meta && !has_reactions {
+        return kit_msg;
+    }
+
     let footer_label = if msg.from_me && !msg.status.is_empty() && msg.status != "unknown" {
-        format!("{} · {}", format_time_ms(msg.timestamp_ms), msg.status)
+        format!("{} · {}", format_clock_time(msg.timestamp_ms), msg.status)
     } else {
-        format_time_ms(msg.timestamp_ms)
+        format_clock_time(msg.timestamp_ms)
     };
     let footer = MessageFooter::new().child(
         div()
@@ -129,7 +138,7 @@ pub fn render_bubble(
             .when(msg.from_me, |el| el.items_end())
             .when(!msg.from_me, |el| el.items_start())
             .gap(px(2.0))
-            .when(!msg.reactions.is_empty(), |el| {
+            .when(has_reactions, |el| {
                 el.child(
                     div()
                         .flex()
@@ -148,12 +157,14 @@ pub fn render_bubble(
                         })),
                 )
             })
-            .child(
-                div()
-                    .text_size(px(10.5))
-                    .text_color(p.muted_fg)
-                    .child(footer_label),
-            ),
+            .when(show_meta, |el| {
+                el.child(
+                    div()
+                        .text_size(px(10.5))
+                        .text_color(p.muted_fg)
+                        .child(footer_label),
+                )
+            }),
     );
     kit_msg.footer(footer)
 }
