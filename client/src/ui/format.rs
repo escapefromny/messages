@@ -14,6 +14,20 @@ pub fn parse_hex_color(raw: &str, fallback: Hsla) -> Hsla {
     rgb(val).into()
 }
 
+/// Returns 1-2 uppercase initials from a display name, skipping parenthesized nicknames.
+pub fn initials(name: &str) -> String {
+    let mut chars = name
+        .split_whitespace()
+        .filter(|w| !w.starts_with('(') && !w.ends_with(')'))
+        .filter_map(|w| w.chars().find(|c| c.is_alphanumeric()))
+        .map(|c| c.to_ascii_uppercase());
+    match (chars.next(), chars.next()) {
+        (Some(a), Some(b)) => format!("{a}{b}"),
+        (Some(a), None) => a.to_string(),
+        _ => "?".to_owned(),
+    }
+}
+
 /// Contrasting foreground for an arbitrary avatar background.
 pub fn avatar_fg(bg: Hsla) -> Hsla {
     if bg.l > 0.62 {
@@ -38,6 +52,14 @@ pub fn format_time_ms(ms: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extracts_initials_skipping_nicknames() {
+        assert_eq!(initials("Sam (Samuel) Gordon"), "SG");
+        assert_eq!(initials("Brandon Sneed"), "BS");
+        assert_eq!(initials("Irene"), "I");
+        assert_eq!(initials("   "), "?");
+    }
 
     #[test]
     fn parses_valid_and_invalid_hex() {

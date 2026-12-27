@@ -6,12 +6,10 @@ use gpui::{
     prelude::FluentBuilder, px,
 };
 
-use gpui_component::avatar::Avatar;
-
 use crate::api::Conversation;
 use crate::title_bar;
 use crate::ui::MessagesApp;
-use crate::ui::format::{avatar_fg, format_time_ms, parse_hex_color};
+use crate::ui::format::{avatar_fg, format_time_ms, initials, parse_hex_color};
 
 pub fn render_sidebar(
     app: &MessagesApp,
@@ -46,10 +44,9 @@ pub fn render_sidebar(
         .child(
             div()
                 .h(title_bar::HEIGHT)
-                .px(px(14.0))
+                .pr(px(14.0))
                 .flex()
                 .items_center()
-                .justify_between()
                 .rounded_tl(corners.top_left)
                 .border_b_1()
                 .border_color(p.headerbar_border)
@@ -64,7 +61,7 @@ pub fn render_sidebar(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(12.0))
+                        .gap(px(4.0))
                         .children(lights)
                         .child(
                             div()
@@ -138,13 +135,19 @@ fn render_row(
             this.select_conversation(conv_id.clone(), cx);
         }))
         .child(
-            Avatar::new()
-                .name(conv.display_name().to_owned())
+            div()
                 .w(px(36.0))
                 .h(px(36.0))
+                .rounded_full()
                 .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
                 .bg(avatar_bg)
-                .text_color(avatar_fg(avatar_bg)),
+                .text_color(avatar_fg(avatar_bg))
+                .text_size(px(13.0))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child(initials(conv.display_name())),
         )
         .child(
             div()
