@@ -194,10 +194,11 @@ fn render_messages(
 
     div()
         .id("message-scroll")
-        .track_scroll(&app.scroll_handle)
         .flex_1()
         .min_h_0()
-        .overflow_y_scrollbar()
+        .overflow_y_scroll()
+        .track_scroll(&app.scroll_handle)
+        .vertical_scrollbar(&app.scroll_handle)
         .px(px(20.0))
         .py(px(14.0))
         .flex()
