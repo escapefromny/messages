@@ -12,6 +12,7 @@ use gpui_component::message::{
 use crate::api::Message;
 use crate::ui::context_menu;
 use crate::ui::format::format_time_ms;
+use crate::ui::links;
 use crate::ui::{MediaState, MessagesApp};
 
 pub fn render_bubble(
@@ -85,7 +86,13 @@ pub fn render_bubble(
                 .flex()
                 .flex_col()
                 .gap(px(4.0))
-                .when(!msg.text.is_empty(), |el| el.child(msg.text.clone()))
+                .when(!msg.text.is_empty(), |el| {
+                    let link_color = if msg.from_me { p.accent_fg } else { p.accent_bg };
+                    el.child(links::render_linkified_text(&msg.id, &msg.text, link_color))
+                })
+                .when_some(links::render_link_preview_card(app, msg), |el, card| {
+                    el.child(card)
+                })
                 .children(render_attachments(app, msg)),
         );
 

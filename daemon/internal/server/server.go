@@ -26,6 +26,7 @@ type Backend interface {
 	SendReaction(ctx context.Context, messageID, emoji string, remove bool) error
 	MarkRead(ctx context.Context, convID, messageID string) error
 	GetMedia(ctx context.Context, mediaID string) (mimeType, fileName string, data []byte, err error)
+	GetLinkPreview(ctx context.Context, rawURL string) (api.LinkPreview, error)
 }
 
 type Server struct {
@@ -47,6 +48,7 @@ func New(backend Backend) *Server {
 	s.mux.HandleFunc("POST /v1/messages/{id}/reactions", s.handleSendReaction)
 	s.mux.HandleFunc("DELETE /v1/messages/{id}", s.handleDeleteMessage)
 	s.mux.HandleFunc("GET /v1/media/{mediaID}", s.handleGetMedia)
+	s.mux.HandleFunc("GET /v1/link-preview", s.handleLinkPreview)
 	s.mux.HandleFunc("GET /v1/events", s.handleEvents)
 	return s
 }
@@ -224,6 +226,20 @@ func (s *Server) handleGetMedia(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
+}
+
+func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
+	rawURL := strings.TrimSpace(r.URL.Query().Get("url"))
+	if rawURL == "" {
+		writeError(w, http.StatusBadRequest, "missing url parameter")
+		return
+	}
+	preview, err := s.backend.GetLinkPreview(r.Context(), rawURL)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, preview)
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {

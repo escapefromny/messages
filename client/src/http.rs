@@ -7,8 +7,8 @@ use anyhow::Context;
 use serde::Serialize;
 
 use crate::api::{
-    Conversation, ConversationsResponse, DaemonEvent, Health, Message, MessagesResponse,
-    SendMessageResult,
+    Conversation, ConversationsResponse, DaemonEvent, Health, LinkPreview, Message,
+    MessagesResponse, SendMessageResult,
 };
 
 #[derive(Debug, Clone)]
@@ -167,6 +167,29 @@ impl DaemonClient {
             .context("read media body")?;
         Ok((content_type, bytes))
     }
+    pub fn fetch_link_preview(&self, target_url: &str) -> anyhow::Result<LinkPreview> {
+        let encoded = percent_encode_query(target_url);
+        let url = format!("{}/v1/link-preview?url={encoded}", self.base_url);
+        self.agent
+            .get(&url)
+            .call()
+            .context("GET /v1/link-preview")?
+            .body_mut()
+            .read_json()
+            .context("decode /v1/link-preview")
+    }
+}
+
+fn percent_encode_query(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 /// Spawns a background thread reading SSE events from `/v1/events?since=<seq>`.

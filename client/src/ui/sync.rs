@@ -5,7 +5,8 @@ use std::sync::Arc;
 use gpui::{Context, Image, ImageFormat};
 
 use crate::api::{Conversation, DaemonEvent, Message};
-use crate::ui::{MediaState, MessagesApp};
+use crate::ui::links;
+use crate::ui::{LinkPreviewState, MediaState, MessagesApp};
 
 impl MessagesApp {
     pub(crate) fn spawn_refresh(&self, cx: &mut Context<Self>) {
@@ -99,6 +100,7 @@ impl MessagesApp {
                             app.scroll_to_bottom_pending = true;
                         }
                         app.ensure_media_for_messages(&list, cx);
+                        app.ensure_link_previews_for_messages(&list, cx);
                         app.messages.insert(id, list);
                     }
                     cx.notify();
@@ -114,50 +116,108 @@ impl MessagesApp {
                 if !att.mime_type.starts_with("image/") || att.url.is_empty() {
                     continue;
                 }
-                if self.media.contains_key(&att.url) {
-                    continue;
-                }
-                let url = att.url.clone();
-                let fallback_mime = att.mime_type.clone();
-                self.media.insert(url.clone(), MediaState::Loading);
-
-                let client = self.client.clone();
-                let (tx, rx) = async_channel::bounded(1);
-                let req_url = url.clone();
-                std::thread::spawn(move || {
-                    let res = client.fetch_media(&req_url);
-                    let _ = tx.send_blocking((req_url, res));
-                });
-                cx.spawn(async move |this, cx| {
-                    if let Ok((key, res)) = rx.recv().await {
-                        let state = match res {
-                            Ok((ct, bytes)) => {
-                                let mime = if ct.is_empty() {
-                                    fallback_mime.as_str()
-                                } else {
-                                    ct.as_str()
-                                };
-                                match image_format_from_mime(mime) {
-                                    Some(fmt) => {
-                                        MediaState::Ready(Arc::new(Image::from_bytes(fmt, bytes)))
-                                    }
-                                    None => MediaState::Failed,
-                                }
-                            }
-                            Err(_) => MediaState::Failed,
-                        };
-                        let is_ready = matches!(state, MediaState::Ready(_));
-                        let _ = this.update(cx, |app, cx| {
-                            if is_ready && app.is_near_bottom() {
-                                app.scroll_to_bottom_pending = true;
-                            }
-                            app.media.insert(key, state);
-                            cx.notify();
-                        });
-                    }
-                })
-                .detach();
+                self.ensure_media_url(att.url.clone(), att.mime_type.clone(), cx);
             }
+        }
+    }
+
+    pub(crate) fn ensure_media_url(
+        &mut self,
+        url: String,
+        fallback_mime: String,
+        cx: &mut Context<Self>,
+    ) {
+        if url.is_empty() || self.media.contains_key(&url) {
+            return;
+        }
+        self.media.insert(url.clone(), MediaState::Loading);
+
+        let client = self.client.clone();
+        let (tx, rx) = async_channel::bounded(1);
+        let req_url = url.clone();
+        std::thread::spawn(move || {
+            let res = client.fetch_media(&req_url);
+            let _ = tx.send_blocking((req_url, res));
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok((key, res)) = rx.recv().await {
+                let state = match res {
+                    Ok((ct, bytes)) => {
+                        let mime = if ct.is_empty() {
+                            fallback_mime.as_str()
+                        } else {
+                            ct.as_str()
+                        };
+                        match image_format_from_mime(mime) {
+                            Some(fmt) => MediaState::Ready(Arc::new(Image::from_bytes(fmt, bytes))),
+                            None => MediaState::Failed,
+                        }
+                    }
+                    Err(_) => MediaState::Failed,
+                };
+                let is_ready = matches!(state, MediaState::Ready(_));
+                let _ = this.update(cx, |app, cx| {
+                    if is_ready && app.is_near_bottom() {
+                        app.scroll_to_bottom_pending = true;
+                    }
+                    app.media.insert(key, state);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn ensure_link_previews_for_messages(
+        &mut self,
+        list: &[Message],
+        cx: &mut Context<Self>,
+    ) {
+        for msg in list {
+            let Some(url) = links::first_url(&msg.text) else {
+                continue;
+            };
+            if self.link_previews.contains_key(&url) {
+                continue;
+            }
+            self.link_previews.insert(url.clone(), LinkPreviewState::Loading);
+            let client = self.client.clone();
+            let (tx, rx) = async_channel::bounded(1);
+            let req_url = url.clone();
+            std::thread::spawn(move || {
+                let res = client.fetch_link_preview(&req_url);
+                let _ = tx.send_blocking((req_url, res));
+            });
+            cx.spawn(async move |this, cx| {
+                if let Ok((key, res)) = rx.recv().await {
+                    let _ = this.update(cx, |app, cx| {
+                        match res {
+                            Ok(preview) => {
+                                let has_content = !preview.title.is_empty()
+                                    || !preview.description.is_empty()
+                                    || !preview.image_url.is_empty();
+                                if !preview.image_url.is_empty() {
+                                    app.ensure_media_url(
+                                        preview.image_url.clone(),
+                                        "image/jpeg".to_owned(),
+                                        cx,
+                                    );
+                                }
+                                if has_content && app.is_near_bottom() {
+                                    app.scroll_to_bottom_pending = true;
+                                }
+                                app.link_previews
+                                    .insert(key, LinkPreviewState::Ready(preview));
+                            }
+                            Err(_) => {
+                                app.link_previews.insert(key, LinkPreviewState::Failed);
+                            }
+                        }
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
         }
     }
 

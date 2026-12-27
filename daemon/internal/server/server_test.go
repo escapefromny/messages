@@ -74,6 +74,9 @@ func (f *fakeBackend) GetMedia(_ context.Context, mediaID string) (string, strin
 	}
 	return m.mime, m.name, m.data, nil
 }
+func (f *fakeBackend) GetLinkPreview(_ context.Context, rawURL string) (api.LinkPreview, error) {
+	return api.LinkPreview{URL: rawURL, Title: "Example", SiteName: "example.com"}, nil
+}
 
 func TestHealthAndTakeover(t *testing.T) {
 	fb := &fakeBackend{status: bridge.Status{State: bridge.StateDisplaced, LatestSeq: 4}}
@@ -210,5 +213,28 @@ func TestGetMediaHitAnd404(t *testing.T) {
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/media/missing", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d", rec.Code)
+	}
+}
+
+func TestLinkPreviewEndpoint(t *testing.T) {
+	srv := New(&fakeBackend{})
+
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/link-preview", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for missing url, got %d", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/link-preview?url=https://example.com", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	var got api.LinkPreview
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode failed: %v", err)
+	}
+	if got.Title != "Example" || got.URL != "https://example.com" {
+		t.Fatalf("unexpected preview: %+v", got)
 	}
 }

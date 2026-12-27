@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/escapefromny/messages/daemon/internal/api"
+	"github.com/escapefromny/messages/daemon/internal/linkpreview"
 	"go.mau.fi/mautrix-gmessages/pkg/libgm/gmproto"
 )
 
@@ -223,6 +224,33 @@ func (b *Bridge) GetMedia(ctx context.Context, mediaID string) (string, string, 
 		}
 	}
 	return mimeType, meta.fileName, data, nil
+}
+
+func (b *Bridge) GetLinkPreview(ctx context.Context, rawURL string) (api.LinkPreview, error) {
+	if b.db != nil {
+		if raw, err := b.db.GetLinkPreview(rawURL); err == nil {
+			var cached api.LinkPreview
+			if json.Unmarshal(raw, &cached) == nil {
+				return cached, nil
+			}
+		}
+	}
+	var saver linkpreview.ImageSaver
+	if b.db != nil {
+		saver = func(mediaID, mimeType string, data []byte) error {
+			return b.db.SaveMedia(mediaID, mimeType, "", data)
+		}
+	}
+	preview, err := linkpreview.Fetch(ctx, rawURL, saver)
+	if err != nil {
+		return api.LinkPreview{}, err
+	}
+	if b.db != nil {
+		if data, err := json.Marshal(preview); err == nil {
+			_ = b.db.SaveLinkPreview(rawURL, data)
+		}
+	}
+	return preview, nil
 }
 
 func (b *Bridge) persistConversation(c api.Conversation) {

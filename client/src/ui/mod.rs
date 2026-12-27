@@ -5,6 +5,7 @@ mod bubble;
 mod composer;
 mod context_menu;
 mod format;
+mod links;
 mod sidebar;
 mod sync;
 mod thread;
@@ -21,7 +22,7 @@ use gpui::{
 use gpui_component::input::{InputEvent, TextareaState};
 
 use crate::adwaita::{Appearance, read_appearance, watch_appearance};
-use crate::api::{Conversation, Health, Message};
+use crate::api::{Conversation, Health, LinkPreview, Message};
 use crate::http::{DaemonClient, spawn_event_stream};
 
 pub(crate) const SKELETON_DELAY: Duration = Duration::from_millis(150);
@@ -33,6 +34,13 @@ pub(crate) enum MediaState {
     Failed,
 }
 
+#[derive(Clone)]
+pub(crate) enum LinkPreviewState {
+    Loading,
+    Ready(LinkPreview),
+    Failed,
+}
+
 pub struct MessagesApp {
     pub(crate) appearance: Appearance,
     pub(crate) client: DaemonClient,
@@ -41,6 +49,7 @@ pub struct MessagesApp {
     pub(crate) selected_id: Option<String>,
     pub(crate) messages: HashMap<String, Vec<Message>>,
     pub(crate) media: HashMap<String, MediaState>,
+    pub(crate) link_previews: HashMap<String, LinkPreviewState>,
     pub(crate) selected_message_id: Option<String>,
     pub(crate) context_menu: Option<context_menu::ContextMenuState>,
     pub(crate) replying_to: Option<Message>,
@@ -92,6 +101,7 @@ impl MessagesApp {
             selected_id: None,
             messages: HashMap::new(),
             media: HashMap::new(),
+            link_previews: HashMap::new(),
             selected_message_id: None,
             context_menu: None,
             replying_to: None,

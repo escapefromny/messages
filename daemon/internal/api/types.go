@@ -64,6 +64,15 @@ type Attachment struct {
 	URL       string `json:"url"`
 }
 
+// LinkPreview holds OpenGraph metadata fetched for a URL in a message.
+type LinkPreview struct {
+	URL         string `json:"url"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
+	SiteName    string `json:"site_name,omitempty"`
+	ImageURL    string `json:"image_url,omitempty"`
+}
+
 // Event is the SSE envelope sent to clients.
 type Event struct {
 	Seq       uint64    `json:"seq"`

@@ -41,6 +41,11 @@ var schemaStatements = []string{
 		disk_name TEXT NOT NULL,
 		created_at_ms INTEGER NOT NULL
 	);`,
+	`CREATE TABLE IF NOT EXISTS link_previews (
+		url TEXT PRIMARY KEY,
+		data_json TEXT NOT NULL,
+		fetched_at_ms INTEGER NOT NULL
+	);`,
 }
 
 func applyMigrations(db *sql.DB) error {
