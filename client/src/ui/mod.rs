@@ -2,18 +2,23 @@
 
 mod format;
 mod sidebar;
+mod text_edit;
+mod text_input;
+mod text_input_element;
+mod text_input_ime;
 mod thread;
 
 use std::collections::HashMap;
 
 use gpui::{
-    Context, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
-    Render, Styled, Window, div,
+    AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
+    ParentElement, Render, Styled, Window, div,
 };
 
 use crate::adwaita::{Appearance, read_appearance, watch_appearance};
 use crate::api::{Conversation, DaemonEvent, Health, Message};
 use crate::http::{DaemonClient, spawn_event_stream};
+use text_input::{TextInput, TextInputEvent};
 
 pub struct MessagesApp {
     pub(crate) appearance: Appearance,
@@ -22,7 +27,7 @@ pub struct MessagesApp {
     pub(crate) conversations: Vec<Conversation>,
     pub(crate) selected_id: Option<String>,
     pub(crate) messages: HashMap<String, Vec<Message>>,
-    pub(crate) drafts: HashMap<String, String>,
+    pub(crate) composer: Entity<TextInput>,
     pub(crate) loading: bool,
     pub(crate) error_banner: Option<String>,
     focus_handle: FocusHandle,
@@ -39,6 +44,12 @@ impl MessagesApp {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
         let appearance = read_appearance();
+        let composer = cx.new(|cx| TextInput::new("composer", "Message...", appearance.palette, cx));
+        cx.subscribe(&composer, |this: &mut Self, _, event: &TextInputEvent, cx| match event {
+            TextInputEvent::Changed => cx.notify(),
+            TextInputEvent::Submit => this.send_draft(cx),
+        })
+        .detach();
         let client = DaemonClient::new(daemon_url.clone());
 
         let app = Self {
@@ -48,7 +59,7 @@ impl MessagesApp {
             conversations: Vec::new(),
             selected_id: None,
             messages: HashMap::new(),
-            drafts: HashMap::new(),
+            composer,
             loading: true,
             error_banner: None,
             focus_handle,
@@ -59,7 +70,9 @@ impl MessagesApp {
             while let Ok(next) = rx_theme.recv().await {
                 if this
                     .update(cx, |app, cx| {
+                        let pal = next.palette;
                         app.appearance = next;
+                        app.composer.update(cx, |input, cx| input.set_palette(pal, cx));
                         cx.notify();
                     })
                     .is_err()
@@ -94,12 +107,8 @@ impl MessagesApp {
         self.conversations.iter().find(|c| c.id == id)
     }
 
-    pub(crate) fn current_draft(&self) -> &str {
-        self.selected_id
-            .as_deref()
-            .and_then(|id| self.drafts.get(id))
-            .map(String::as_str)
-            .unwrap_or("")
+    pub(crate) fn composer_is_empty(&self, cx: &gpui::App) -> bool {
+        self.composer.read(cx).text().trim().is_empty()
     }
 
     pub(crate) fn refresh_all(&mut self, cx: &mut Context<Self>) {
@@ -214,15 +223,11 @@ impl MessagesApp {
         let Some(conv_id) = self.selected_id.clone() else {
             return;
         };
-        let text = self
-            .drafts
-            .get(&conv_id)
-            .map(|s| s.trim().to_owned())
-            .unwrap_or_default();
+        let text = self.composer.read(cx).text().trim().to_owned();
         if text.is_empty() {
             return;
         }
-        self.drafts.insert(conv_id.clone(), String::new());
+        self.composer.update(cx, |input, cx| input.clear(cx));
         cx.notify();
 
         let client = self.client.clone();
@@ -288,34 +293,6 @@ impl MessagesApp {
             _ => {}
         }
     }
-
-    fn on_key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        let Some(conv_id) = self.selected_id.clone() else {
-            return;
-        };
-        let key = event.keystroke.key.as_str();
-        let mods = &event.keystroke.modifiers;
-        if mods.control || mods.alt || mods.platform {
-            return;
-        }
-        match key {
-            "enter" if !mods.shift => self.send_draft(cx),
-            "enter" => {
-                self.drafts.entry(conv_id).or_default().push('\n');
-                cx.notify();
-            }
-            "backspace" => {
-                self.drafts.entry(conv_id).or_default().pop();
-                cx.notify();
-            }
-            _ => {
-                if let Some(ch) = &event.keystroke.key_char {
-                    self.drafts.entry(conv_id).or_default().push_str(ch);
-                    cx.notify();
-                }
-            }
-        }
-    }
 }
 
 impl Render for MessagesApp {
@@ -327,7 +304,6 @@ impl Render for MessagesApp {
 
         let shell = div()
             .track_focus(&self.focus_handle)
-            .on_key_down(cx.listener(Self::on_key_down))
             .size_full()
             .flex()
             .bg(p.window_bg)

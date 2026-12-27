@@ -290,8 +290,7 @@ fn render_composer(
     cx: &mut Context<MessagesApp>,
 ) -> impl IntoElement {
     let p = &app.appearance.palette;
-    let draft = app.current_draft().to_owned();
-    let is_empty = draft.trim().is_empty();
+    let is_empty = app.composer_is_empty(cx);
 
     div()
         .px(px(16.0))
@@ -303,28 +302,7 @@ fn render_composer(
         .flex()
         .items_center()
         .gap(px(10.0))
-        .child(
-            div()
-                .flex_1()
-                .min_h(px(36.0))
-                .px(px(12.0))
-                .py(px(8.0))
-                .rounded(px(8.0))
-                .bg(p.input_bg)
-                .border_1()
-                .border_color(p.input_border)
-                .text_size(px(13.5))
-                .text_color(if draft.is_empty() {
-                    p.muted_fg
-                } else {
-                    p.view_fg
-                })
-                .child(if draft.is_empty() {
-                    "Message...".to_owned()
-                } else {
-                    draft
-                }),
-        )
+        .child(div().flex_1().min_w_0().child(app.composer.clone()))
         .child(
             div()
                 .id("send-btn")
