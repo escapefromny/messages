@@ -6,6 +6,8 @@ use gpui::{
     prelude::FluentBuilder, px,
 };
 
+use gpui_component::skeleton::Skeleton;
+
 use crate::api::Conversation;
 use crate::title_bar;
 use crate::ui::MessagesApp;
@@ -83,17 +85,35 @@ pub fn render_sidebar(
                 .gap(px(2.0))
                 .children(rows)
                 .when(app.conversations.is_empty(), |el| {
-                    el.child(
-                        div()
-                            .p(px(16.0))
-                            .text_size(px(13.0))
-                            .text_color(p.muted_fg)
-                            .child(if app.loading {
-                                "Loading conversations..."
-                            } else {
-                                "No conversations yet."
-                            }),
-                    )
+                    if app.loading {
+                        el.children((0..5).map(|_| {
+                            div()
+                                .w_full()
+                                .px(px(10.0))
+                                .py(px(8.0))
+                                .flex()
+                                .items_center()
+                                .gap(px(10.0))
+                                .child(Skeleton::new().w(px(36.0)).h(px(36.0)).rounded_full())
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(6.0))
+                                        .child(Skeleton::new().w(px(140.0)).h(px(12.0)).rounded(px(4.0)))
+                                        .child(Skeleton::new().w(px(190.0)).h(px(10.0)).rounded(px(4.0))),
+                                )
+                        }))
+                    } else {
+                        el.child(
+                            div()
+                                .p(px(16.0))
+                                .text_size(px(13.0))
+                                .text_color(p.muted_fg)
+                                .child("No conversations yet."),
+                        )
+                    }
                 }),
         )
 }

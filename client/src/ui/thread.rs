@@ -31,8 +31,18 @@ pub fn render_thread(
         .bg(p.view_bg)
         .child(render_header(app, active, corners))
         .when_some(render_status_banner(app, cx), |el, banner| el.child(banner))
-        .child(render_messages(app, active, cx))
-        .when(active.is_some(), |el| el.child(render_composer(app, corners, cx)))
+        .child(
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(render_messages(app, active, cx))
+                .when(active.is_some(), |el| {
+                    el.child(render_composer(app, corners, cx))
+                }),
+        )
 }
 
 fn render_header(
@@ -200,7 +210,8 @@ fn render_messages(
         .track_scroll(&app.scroll_handle)
         .vertical_scrollbar(&app.scroll_handle)
         .px(px(20.0))
-        .py(px(14.0))
+        .pt(px(14.0))
+        .pb(px(92.0))
         .flex()
         .flex_col()
         .gap(px(8.0))
