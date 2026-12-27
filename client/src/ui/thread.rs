@@ -5,6 +5,7 @@ use gpui::{
     Pixels, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
 use gpui_component::scroll::ScrollableElement;
+use gpui_component::skeleton::Skeleton;
 
 use crate::api::Conversation;
 use crate::title_bar;
@@ -217,11 +218,36 @@ fn render_messages(
         .gap(px(8.0))
         .children(bubbles)
         .when(active.is_some() && msgs.is_empty(), |el| {
-            el.child(
-                div()
-                    .text_size(px(13.0))
-                    .text_color(p.muted_fg)
-                    .child("No messages loaded."),
-            )
+            let loaded = active.is_some_and(|c| app.messages.contains_key(&c.id));
+            if loaded {
+                el.child(
+                    div()
+                        .text_size(px(13.0))
+                        .text_color(p.muted_fg)
+                        .child("No messages yet."),
+                )
+            } else {
+                let rows = [
+                    (false, 220.0),
+                    (true, 180.0),
+                    (false, 260.0),
+                    (true, 140.0),
+                    (false, 200.0),
+                    (true, 240.0),
+                ];
+                el.children(rows.into_iter().map(|(from_me, width)| {
+                    div()
+                        .w_full()
+                        .flex()
+                        .when(from_me, |d| d.justify_end())
+                        .when(!from_me, |d| d.justify_start())
+                        .child(
+                            Skeleton::new()
+                                .w(px(width))
+                                .h(px(36.0))
+                                .rounded(px(12.0)),
+                        )
+                }))
+            }
         })
 }
