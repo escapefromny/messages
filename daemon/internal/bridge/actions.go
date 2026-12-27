@@ -1,0 +1,259 @@
+package bridge
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/google/uuid"
+
+	"github.com/escapefromny/messages/daemon/internal/api"
+	"go.mau.fi/mautrix-gmessages/pkg/libgm/gmproto"
+)
+
+// SendMessageResult is the normalized response returned when sending a text message.
+type SendMessageResult struct {
+	TmpID  string `json:"tmp_id"`
+	Status string `json:"status"`
+}
+
+func (b *Bridge) TakeoverSession(ctx context.Context) error {
+	cli, err := b.requireClient()
+	if err != nil {
+		return err
+	}
+	if err := cli.SetActiveSession(ctx); err != nil {
+		return err
+	}
+	b.setState(StateConnected, "")
+	return nil
+}
+
+func (b *Bridge) ListConversations(ctx context.Context, count int64) ([]api.Conversation, error) {
+	cli, err := b.requireClient()
+	if err != nil {
+		return nil, err
+	}
+	if count <= 0 || count > 200 {
+		count = 50
+	}
+	resp, err := cli.ListConversations(ctx, &gmproto.ListConversationsRequest{
+		Count:  count,
+		Folder: gmproto.ListConversationsRequest_INBOX,
+	})
+	if err != nil {
+		return nil, err
+	}
+	raw := resp.GetConversations()
+	out := make([]api.Conversation, 0, len(raw))
+	for _, c := range raw {
+		if c == nil {
+			continue
+		}
+		mapped := api.MapConversation(c)
+		b.persistConversation(mapped)
+		out = append(out, mapped)
+	}
+	return out, nil
+}
+
+func (b *Bridge) FetchMessages(ctx context.Context, convID string, count int64) ([]api.Message, error) {
+	cli, err := b.requireClient()
+	if err != nil {
+		return nil, err
+	}
+	if count <= 0 || count > 200 {
+		count = 50
+	}
+	resp, err := cli.FetchMessages(ctx, convID, count, nil)
+	if err != nil {
+		return nil, err
+	}
+	raw := resp.GetMessages()
+	out := make([]api.Message, 0, len(raw))
+	for _, m := range raw {
+		if m == nil {
+			continue
+		}
+		b.cacheMediaFromMessage(m)
+		mapped := api.MapMessage(m)
+		b.persistMessage(mapped)
+		out = append(out, mapped)
+	}
+	return out, nil
+}
+
+func (b *Bridge) SendTextMessage(ctx context.Context, convID, text string) (SendMessageResult, error) {
+	cli, err := b.requireClient()
+	if err != nil {
+		return SendMessageResult{}, err
+	}
+	conv, err := cli.GetConversation(ctx, convID)
+	if err != nil {
+		return SendMessageResult{}, fmt.Errorf("load conversation: %w", err)
+	}
+	outgoingID := ""
+	for _, p := range conv.GetParticipants() {
+		if p.GetIsMe() {
+			outgoingID = p.GetID().GetParticipantID()
+			break
+		}
+	}
+	tmpID := "tmp_" + uuid.NewString()
+	req := &gmproto.SendMessageRequest{
+		ConversationID: convID,
+		TmpID:          tmpID,
+		MessagePayload: &gmproto.MessagePayload{
+			TmpID:          tmpID,
+			TmpID2:         tmpID,
+			ConversationID: convID,
+			ParticipantID:  outgoingID,
+			MessageInfo: []*gmproto.MessageInfo{{
+				Data: &gmproto.MessageInfo_MessageContent{
+					MessageContent: &gmproto.MessageContent{Content: text},
+				},
+			}},
+		},
+	}
+	resp, err := cli.SendMessage(ctx, req)
+	if err != nil {
+		return SendMessageResult{}, err
+	}
+	return SendMessageResult{
+		TmpID:  tmpID,
+		Status: resp.GetStatus().String(),
+	}, nil
+}
+
+func (b *Bridge) SendReaction(ctx context.Context, messageID, emoji string, remove bool) error {
+	cli, err := b.requireClient()
+	if err != nil {
+		return err
+	}
+	action := gmproto.SendReactionRequest_ADD
+	if remove {
+		action = gmproto.SendReactionRequest_REMOVE
+	}
+	req := &gmproto.SendReactionRequest{
+		MessageID: messageID,
+		ReactionData: &gmproto.ReactionData{
+			Unicode: emoji,
+		},
+		Action: action,
+	}
+	_, err = cli.SendReaction(ctx, req)
+	return err
+}
+
+func (b *Bridge) MarkRead(ctx context.Context, convID, messageID string) error {
+	cli, err := b.requireClient()
+	if err != nil {
+		return err
+	}
+	return cli.MarkRead(ctx, convID, messageID)
+}
+
+func (b *Bridge) GetMedia(ctx context.Context, mediaID string) (string, string, []byte, error) {
+	if mediaID == "" {
+		return "", "", nil, os.ErrNotExist
+	}
+	if b.db != nil {
+		entry, data, err := b.db.GetMedia(mediaID)
+		if err == nil {
+			return entry.MimeType, entry.FileName, data, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", "", nil, err
+		}
+	}
+
+	b.mu.RLock()
+	meta, ok := b.mediaKeys[mediaID]
+	b.mu.RUnlock()
+	if !ok || len(meta.key) == 0 {
+		return "", "", nil, os.ErrNotExist
+	}
+
+	cli, err := b.requireClient()
+	if err != nil {
+		return "", "", nil, err
+	}
+	reader, err := cli.DownloadMedia(ctx, mediaID, meta.key)
+	if err != nil {
+		return "", "", nil, fmt.Errorf("download media: %w", err)
+	}
+	defer reader.Close()
+
+	data, err := io.ReadAll(reader)
+	if err != nil {
+		return "", "", nil, fmt.Errorf("read media stream: %w", err)
+	}
+	mimeType := meta.mimeType
+	if mimeType == "" {
+		mimeType = "application/octet-stream"
+	}
+	if b.db != nil {
+		if err := b.db.SaveMedia(mediaID, mimeType, meta.fileName, data); err != nil {
+			b.log.Error().Err(err).Str("media_id", mediaID).Msg("failed to cache downloaded media")
+		}
+	}
+	return mimeType, meta.fileName, data, nil
+}
+
+func (b *Bridge) persistConversation(c api.Conversation) {
+	if b.db == nil || c.ID == "" {
+		return
+	}
+	data, err := json.Marshal(c)
+	if err != nil {
+		b.log.Error().Err(err).Str("conversation_id", c.ID).Msg("failed to marshal conversation")
+		return
+	}
+	if err := b.db.UpsertConversation(c.ID, c.LastMessageAtMs, data); err != nil {
+		b.log.Error().Err(err).Str("conversation_id", c.ID).Msg("failed to persist conversation")
+	}
+}
+
+func (b *Bridge) persistMessage(m api.Message) {
+	if b.db == nil || m.ID == "" || m.ConversationID == "" {
+		return
+	}
+	data, err := json.Marshal(m)
+	if err != nil {
+		b.log.Error().Err(err).Str("message_id", m.ID).Msg("failed to marshal message")
+		return
+	}
+	if err := b.db.UpsertMessage(m.ID, m.ConversationID, m.TimestampMs, data); err != nil {
+		b.log.Error().Err(err).Str("message_id", m.ID).Msg("failed to persist message")
+	}
+}
+
+func (b *Bridge) cacheMediaFromMessage(m *gmproto.Message) {
+	for _, info := range m.GetMessageInfo() {
+		if info == nil {
+			continue
+		}
+		b.recordMediaMeta(info.GetMediaContent())
+		if loc := info.GetLocationContent(); loc != nil {
+			b.recordMediaMeta(loc.GetMediaContent())
+		}
+	}
+}
+
+func (b *Bridge) recordMediaMeta(mc *gmproto.MediaContent) {
+	if mc == nil || mc.GetMediaID() == "" || len(mc.GetDecryptionKey()) == 0 {
+		return
+	}
+	key := make([]byte, len(mc.GetDecryptionKey()))
+	copy(key, mc.GetDecryptionKey())
+	b.mu.Lock()
+	b.mediaKeys[mc.GetMediaID()] = mediaMeta{
+		key:      key,
+		mimeType: mc.GetMimeType(),
+		fileName: mc.GetMediaName(),
+	}
+	b.mu.Unlock()
+}

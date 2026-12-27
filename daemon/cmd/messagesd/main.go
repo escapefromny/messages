@@ -161,9 +161,15 @@ func runServe(args []string, log zerolog.Logger) error {
 		return err
 	}
 
+	db, err := store.OpenDB(dataDir)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
 	b := bridge.New(log, func(ad *libgm.AuthData) error {
 		return store.SaveSession(dataDir, ad)
-	})
+	}, db)
 
 	ad, err := store.LoadSession(dataDir)
 	if err != nil {

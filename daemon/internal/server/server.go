@@ -3,23 +3,28 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 
+	"github.com/escapefromny/messages/daemon/internal/api"
 	"github.com/escapefromny/messages/daemon/internal/bridge"
-	"go.mau.fi/mautrix-gmessages/pkg/libgm/gmproto"
 )
 
 // Backend is the interface Server uses to talk to the libgm bridge.
 type Backend interface {
 	Status() bridge.Status
-	Subscribe(since uint64) ([]bridge.Event, <-chan bridge.Event, func())
+	Subscribe(since uint64) ([]api.Event, <-chan api.Event, func())
 	TakeoverSession(ctx context.Context) error
-	ListConversations(ctx context.Context, count int64) (*gmproto.ListConversationsResponse, error)
-	FetchMessages(ctx context.Context, convID string, count int64) (*gmproto.ListMessagesResponse, error)
-	SendTextMessage(ctx context.Context, convID, text string) (*gmproto.SendMessageResponse, error)
+	ListConversations(ctx context.Context, count int64) ([]api.Conversation, error)
+	FetchMessages(ctx context.Context, convID string, count int64) ([]api.Message, error)
+	SendTextMessage(ctx context.Context, convID, text string) (bridge.SendMessageResult, error)
+	SendReaction(ctx context.Context, messageID, emoji string, remove bool) error
+	MarkRead(ctx context.Context, convID, messageID string) error
+	GetMedia(ctx context.Context, mediaID string) (mimeType, fileName string, data []byte, err error)
 }
 
 type Server struct {
@@ -37,6 +42,9 @@ func New(backend Backend) *Server {
 	s.mux.HandleFunc("GET /v1/conversations", s.handleListConversations)
 	s.mux.HandleFunc("GET /v1/conversations/{id}/messages", s.handleFetchMessages)
 	s.mux.HandleFunc("POST /v1/conversations/{id}/messages", s.handleSendMessage)
+	s.mux.HandleFunc("POST /v1/conversations/{id}/read", s.handleMarkRead)
+	s.mux.HandleFunc("POST /v1/messages/{id}/reactions", s.handleSendReaction)
+	s.mux.HandleFunc("GET /v1/media/{mediaID}", s.handleGetMedia)
 	s.mux.HandleFunc("GET /v1/events", s.handleEvents)
 	return s
 }
@@ -69,12 +77,15 @@ func (s *Server) handleTakeover(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleListConversations(w http.ResponseWriter, r *http.Request) {
 	count, _ := strconv.ParseInt(r.URL.Query().Get("count"), 10, 64)
-	resp, err := s.backend.ListConversations(r.Context(), count)
+	convs, err := s.backend.ListConversations(r.Context(), count)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, resp)
+	if convs == nil {
+		convs = []api.Conversation{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"conversations": convs})
 }
 
 func (s *Server) handleFetchMessages(w http.ResponseWriter, r *http.Request) {
@@ -84,12 +95,15 @@ func (s *Server) handleFetchMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	count, _ := strconv.ParseInt(r.URL.Query().Get("count"), 10, 64)
-	resp, err := s.backend.FetchMessages(r.Context(), convID, count)
+	msgs, err := s.backend.FetchMessages(r.Context(), convID, count)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, resp)
+	if msgs == nil {
+		msgs = []api.Message{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"messages": msgs})
 }
 
 type sendMessageBody struct {
@@ -120,6 +134,95 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+type markReadBody struct {
+	MessageID string `json:"message_id"`
+}
+
+func (s *Server) handleMarkRead(w http.ResponseWriter, r *http.Request) {
+	convID := r.PathValue("id")
+	if convID == "" {
+		writeError(w, http.StatusBadRequest, "missing conversation id")
+		return
+	}
+	var body markReadBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	msgID := strings.TrimSpace(body.MessageID)
+	if msgID == "" {
+		writeError(w, http.StatusBadRequest, "message_id must not be empty")
+		return
+	}
+	if err := s.backend.MarkRead(r.Context(), convID, msgID); err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+type reactionBody struct {
+	Emoji  string `json:"emoji"`
+	Action string `json:"action"`
+}
+
+func (s *Server) handleSendReaction(w http.ResponseWriter, r *http.Request) {
+	msgID := r.PathValue("id")
+	if msgID == "" {
+		writeError(w, http.StatusBadRequest, "missing message id")
+		return
+	}
+	var body reactionBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	emoji := strings.TrimSpace(body.Emoji)
+	if emoji == "" {
+		writeError(w, http.StatusBadRequest, "emoji must not be empty")
+		return
+	}
+	var remove bool
+	switch strings.ToLower(strings.TrimSpace(body.Action)) {
+	case "", "add":
+		remove = false
+	case "remove":
+		remove = true
+	default:
+		writeError(w, http.StatusBadRequest, "action must be add or remove")
+		return
+	}
+	if err := s.backend.SendReaction(r.Context(), msgID, emoji, remove); err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleGetMedia(w http.ResponseWriter, r *http.Request) {
+	mediaID := r.PathValue("mediaID")
+	if mediaID == "" {
+		writeError(w, http.StatusBadRequest, "missing media id")
+		return
+	}
+	mimeType, _, data, err := s.backend.GetMedia(r.Context(), mediaID)
+	if errors.Is(err, os.ErrNotExist) {
+		writeError(w, http.StatusNotFound, "media not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if mimeType == "" {
+		mimeType = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", mimeType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -136,7 +239,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
-	writeEvt := func(evt bridge.Event) error {
+	writeEvt := func(evt api.Event) error {
 		data, err := json.Marshal(evt)
 		if err != nil {
 			return err
