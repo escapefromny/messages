@@ -21,7 +21,6 @@ use crate::adwaita::{Appearance, read_appearance, watch_appearance};
 use crate::api::{Conversation, DaemonEvent, Health, Message};
 use crate::http::{DaemonClient, spawn_event_stream};
 use gpui_component::input::{InputEvent, TextareaState};
-use gpui_component::{Theme, ThemeMode};
 
 #[derive(Clone)]
 pub(crate) enum MediaState {
@@ -109,12 +108,7 @@ impl MessagesApp {
                     .update(cx, |app, cx| {
                         let pal = next.palette;
                         app.appearance = next;
-                        let mode = if pal.is_dark() {
-                            ThemeMode::Dark
-                        } else {
-                            ThemeMode::Light
-                        };
-                        Theme::change(mode, None, cx);
+                        crate::theme_sync::apply(&pal, cx);
                         cx.notify();
                     })
                     .is_err()

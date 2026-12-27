@@ -1,8 +1,12 @@
-//! Individual message bubble rendering: quoted reply card, attachments, reactions, and status.
+//! Message bubble rendering using `gpui_component::message` and `gpui_component::bubble`.
 
 use gpui::{
     Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ObjectFit,
     ParentElement, SharedString, Styled, StyledImage, div, img, prelude::FluentBuilder, px,
+};
+use gpui_component::bubble::{Bubble, BubbleContent, BubbleVariant};
+use gpui_component::message::{
+    Message as KitMessage, MessageAlignment, MessageContent, MessageFooter, MessageHeader,
 };
 
 use crate::api::Message;
@@ -18,6 +22,17 @@ pub fn render_bubble(
 ) -> impl IntoElement + use<> {
     let p = &app.appearance.palette;
     let selected = app.selected_message_id.as_deref() == Some(msg.id.as_str());
+    let alignment = if msg.from_me {
+        MessageAlignment::End
+    } else {
+        MessageAlignment::Start
+    };
+    let variant = if msg.from_me {
+        BubbleVariant::Filled
+    } else {
+        BubbleVariant::Secondary
+    };
+
     let mut bubble_bg = if msg.from_me { p.accent_bg } else { p.card_bg };
     if selected {
         if msg.from_me {
@@ -32,13 +47,9 @@ pub fn render_bubble(
     let msg_id_click = msg.id.clone();
     let msg_id_ctx = msg.id.clone();
     let image_url_dbl = context_menu::first_image_url(msg);
-    let reply_card = if !msg.reply_to_id.is_empty() {
-        Some(render_reply_card(app, msg))
-    } else {
-        None
-    };
+    let reply_card = (!msg.reply_to_id.is_empty()).then(|| render_reply_card(app, msg));
 
-    let bubble_body = div()
+    let inner = div()
         .id(SharedString::from(format!("msg-{}", msg.id)))
         .max_w(px(520.0))
         .rounded(px(12.0))
@@ -78,55 +89,66 @@ pub fn render_bubble(
                 .children(render_attachments(app, msg)),
         );
 
-    div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .when(msg.from_me, |el| el.items_end())
-        .when(!msg.from_me, |el| el.items_start())
-        .when(is_group && !msg.from_me && !msg.sender_name.is_empty(), |el| {
-            el.child(
+    let bubble = Bubble::new()
+        .alignment(alignment)
+        .with_variant(variant)
+        .content(BubbleContent::new().p(px(0.0)).child(inner));
+
+    let mut kit_msg = KitMessage::new()
+        .id(SharedString::from(format!("kit-msg-{}", msg.id)))
+        .alignment(alignment)
+        .content(MessageContent::new().bubble(bubble));
+
+    if is_group && !msg.from_me && !msg.sender_name.is_empty() {
+        kit_msg = kit_msg.header(
+            MessageHeader::new().child(
                 div()
-                    .mb(px(2.0))
-                    .px(px(4.0))
                     .text_size(px(11.0))
                     .text_color(p.muted_fg)
                     .child(msg.sender_name.clone()),
-            )
-        })
-        .child(bubble_body)
-        .when(!msg.reactions.is_empty(), |el| {
-            el.child(
+            ),
+        );
+    }
+
+    let footer_label = if msg.from_me && !msg.status.is_empty() && msg.status != "unknown" {
+        format!("{} · {}", format_time_ms(msg.timestamp_ms), msg.status)
+    } else {
+        format_time_ms(msg.timestamp_ms)
+    };
+    let footer = MessageFooter::new().child(
+        div()
+            .flex()
+            .flex_col()
+            .when(msg.from_me, |el| el.items_end())
+            .when(!msg.from_me, |el| el.items_start())
+            .gap(px(2.0))
+            .when(!msg.reactions.is_empty(), |el| {
+                el.child(
+                    div()
+                        .flex()
+                        .gap(px(4.0))
+                        .children(msg.reactions.iter().map(|r| {
+                            div()
+                                .px(px(6.0))
+                                .py(px(1.0))
+                                .rounded_full()
+                                .bg(p.card_bg)
+                                .border_1()
+                                .border_color(p.card_border)
+                                .text_size(px(11.5))
+                                .text_color(p.view_fg)
+                                .child(format!("{} {}", r.emoji, r.count))
+                        })),
+                )
+            })
+            .child(
                 div()
-                    .mt(px(2.0))
-                    .flex()
-                    .gap(px(4.0))
-                    .children(msg.reactions.iter().map(|r| {
-                        div()
-                            .px(px(6.0))
-                            .py(px(1.0))
-                            .rounded_full()
-                            .bg(p.card_bg)
-                            .border_1()
-                            .border_color(p.card_border)
-                            .text_size(px(11.5))
-                            .text_color(p.view_fg)
-                            .child(format!("{} {}", r.emoji, r.count))
-                    })),
-            )
-        })
-        .child(
-            div()
-                .mt(px(2.0))
-                .px(px(4.0))
-                .text_size(px(10.5))
-                .text_color(p.muted_fg)
-                .child(if msg.from_me && !msg.status.is_empty() && msg.status != "unknown" {
-                    format!("{} · {}", format_time_ms(msg.timestamp_ms), msg.status)
-                } else {
-                    format_time_ms(msg.timestamp_ms)
-                }),
-        )
+                    .text_size(px(10.5))
+                    .text_color(p.muted_fg)
+                    .child(footer_label),
+            ),
+    );
+    kit_msg.footer(footer)
 }
 
 fn render_reply_card(app: &MessagesApp, msg: &Message) -> impl IntoElement {

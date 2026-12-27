@@ -4,6 +4,7 @@ mod adwaita;
 mod api;
 mod config;
 mod http;
+mod theme_sync;
 mod title_bar;
 mod ui;
 mod window_frame;
@@ -21,12 +22,8 @@ fn main() {
     let cfg = Config::load();
     gpui_platform::application().run(move |cx: &mut App| {
         gpui_component::init(cx);
-        let init_mode = if adwaita::read_appearance().palette.is_dark() {
-            gpui_component::ThemeMode::Dark
-        } else {
-            gpui_component::ThemeMode::Light
-        };
-        gpui_component::Theme::change(init_mode, None, cx);
+        let init_palette = adwaita::read_appearance().palette;
+        theme_sync::apply(&init_palette, cx);
 
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
