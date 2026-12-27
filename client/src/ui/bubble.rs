@@ -1,0 +1,274 @@
+//! Individual message bubble rendering: quoted reply card, attachments, reactions, and status.
+
+use gpui::{
+    Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ObjectFit,
+    ParentElement, SharedString, StatefulInteractiveElement, Styled, StyledImage, div, img,
+    prelude::FluentBuilder, px,
+};
+
+use crate::api::Message;
+use crate::ui::context_menu;
+use crate::ui::format::format_time_ms;
+use crate::ui::{MediaState, MessagesApp};
+
+pub fn render_bubble(
+    app: &MessagesApp,
+    msg: &Message,
+    is_group: bool,
+    cx: &mut Context<MessagesApp>,
+) -> impl IntoElement + use<> {
+    let p = &app.appearance.palette;
+    let selected = app.selected_message_id.as_deref() == Some(msg.id.as_str());
+    let mut bubble_bg = if msg.from_me { p.accent_bg } else { p.card_bg };
+    if selected {
+        if msg.from_me {
+            bubble_bg.l = (bubble_bg.l - 0.09).max(0.0);
+        } else if p.is_dark() {
+            bubble_bg.l = (bubble_bg.l + 0.08).min(1.0);
+        } else {
+            bubble_bg.l = (bubble_bg.l - 0.05).max(0.0);
+        }
+    }
+    let bubble_fg = if msg.from_me { p.accent_fg } else { p.view_fg };
+    let msg_id_click = msg.id.clone();
+    let msg_id_ctx = msg.id.clone();
+    let image_url_dbl = context_menu::first_image_url(msg);
+    let reply_card = if !msg.reply_to_id.is_empty() {
+        Some(render_reply_card(app, msg))
+    } else {
+        None
+    };
+
+    let bubble_body = div()
+        .id(SharedString::from(format!("msg-{}", msg.id)))
+        .max_w(px(520.0))
+        .rounded(px(12.0))
+        .overflow_hidden()
+        .bg(bubble_bg)
+        .text_color(bubble_fg)
+        .text_size(px(13.5))
+        .flex()
+        .flex_col()
+        .cursor_pointer()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                this.select_message(msg_id_click.clone(), window, cx);
+                if event.click_count == 2
+                    && let Some(url) = &image_url_dbl
+                {
+                    this.open_image_url(url);
+                }
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                this.open_context_menu(msg_id_ctx.clone(), event.position, window, cx);
+            }),
+        )
+        .when_some(reply_card, |el, card| el.child(card))
+        .child(
+            div()
+                .px(px(12.0))
+                .py(px(8.0))
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .when(!msg.text.is_empty(), |el| el.child(msg.text.clone()))
+                .children(render_attachments(app, msg)),
+        );
+
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .when(msg.from_me, |el| el.items_end())
+        .when(!msg.from_me, |el| el.items_start())
+        .when(is_group && !msg.from_me && !msg.sender_name.is_empty(), |el| {
+            el.child(
+                div()
+                    .mb(px(2.0))
+                    .px(px(4.0))
+                    .text_size(px(11.0))
+                    .text_color(p.muted_fg)
+                    .child(msg.sender_name.clone()),
+            )
+        })
+        .child(bubble_body)
+        .when(!msg.reactions.is_empty(), |el| {
+            el.child(
+                div()
+                    .mt(px(2.0))
+                    .flex()
+                    .gap(px(4.0))
+                    .children(msg.reactions.iter().map(|r| {
+                        div()
+                            .px(px(6.0))
+                            .py(px(1.0))
+                            .rounded_full()
+                            .bg(p.card_bg)
+                            .border_1()
+                            .border_color(p.card_border)
+                            .text_size(px(11.5))
+                            .text_color(p.view_fg)
+                            .child(format!("{} {}", r.emoji, r.count))
+                    })),
+            )
+        })
+        .child(
+            div()
+                .mt(px(2.0))
+                .px(px(4.0))
+                .text_size(px(10.5))
+                .text_color(p.muted_fg)
+                .child(if msg.from_me && !msg.status.is_empty() && msg.status != "unknown" {
+                    format!("{} · {}", format_time_ms(msg.timestamp_ms), msg.status)
+                } else {
+                    format_time_ms(msg.timestamp_ms)
+                }),
+        )
+}
+
+fn render_reply_card(app: &MessagesApp, msg: &Message) -> impl IntoElement {
+    let p = &app.appearance.palette;
+    let original = app.find_message(&msg.reply_to_id);
+    let author = match original {
+        Some(orig) if orig.from_me => "You".to_owned(),
+        Some(orig) if !orig.sender_name.is_empty() => orig.sender_name.clone(),
+        Some(_) => app
+            .active_conversation()
+            .map(|c| c.display_name().to_owned())
+            .unwrap_or_else(|| "Original".to_owned()),
+        None => String::new(),
+    };
+    let thumb = original
+        .and_then(context_menu::first_image_url)
+        .and_then(|url| match app.media.get(&url) {
+            Some(MediaState::Ready(image)) => Some((url, image.clone())),
+            _ => None,
+        });
+    let has_media = original.is_some_and(|o| !o.attachments.is_empty());
+    let preview = match original {
+        Some(orig) if !orig.text.is_empty() => orig.text.clone(),
+        Some(_) if has_media => "Image".to_owned(),
+        _ => "Original message".to_owned(),
+    };
+
+    let mut header_bg = p.card_bg;
+    if p.is_dark() {
+        header_bg.l = (header_bg.l + 0.04).min(1.0);
+    } else {
+        header_bg.l = (header_bg.l - 0.03).max(0.0);
+    }
+
+    div()
+        .px(px(10.0))
+        .py(px(8.0))
+        .bg(header_bg)
+        .border_b_1()
+        .border_color(p.row_separator)
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .when_some(thumb, |el, (url, image)| {
+            el.child(
+                img(image)
+                    .id(SharedString::from(format!("reply-thumb-{}-{url}", msg.id)))
+                    .w(px(36.0))
+                    .h(px(36.0))
+                    .rounded(px(6.0))
+                    .flex_shrink_0()
+                    .object_fit(ObjectFit::Cover),
+            )
+        })
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(1.0))
+                .when(!author.is_empty(), |el| {
+                    el.child(
+                        div()
+                            .truncate()
+                            .text_size(px(11.5))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(p.view_fg)
+                            .child(author),
+                    )
+                })
+                .child(
+                    div()
+                        .max_w(px(260.0))
+                        .truncate()
+                        .text_size(px(12.0))
+                        .text_color(if has_media && preview == "Image" {
+                            p.muted_fg
+                        } else {
+                            p.view_fg.opacity(0.9)
+                        })
+                        .when(has_media && preview == "Image", |el| el.italic())
+                        .child(preview),
+                ),
+        )
+}
+
+fn render_attachments(app: &MessagesApp, msg: &Message) -> Vec<gpui::AnyElement> {
+    msg.attachments
+        .iter()
+        .map(|att| {
+            let label = if att.file_name.is_empty() {
+                format!("[{}]", att.mime_type)
+            } else {
+                format!("Attachment: {}", att.file_name)
+            };
+            if att.mime_type.starts_with("image/") {
+                match app.media.get(&att.url) {
+                    Some(MediaState::Ready(image)) => {
+                        let (w, h) = fit_image_size(att.width, att.height, 360.0, 320.0);
+                        let fallback = label.clone();
+                        return img(image.clone())
+                            .id(SharedString::from(format!("att-{}", att.id)))
+                            .w(px(w))
+                            .h(px(h))
+                            .rounded(px(8.0))
+                            .object_fit(ObjectFit::Contain)
+                            .with_fallback(move || {
+                                div()
+                                    .text_size(px(12.0))
+                                    .opacity(0.9)
+                                    .child(fallback.clone())
+                                    .into_any_element()
+                            })
+                            .into_any_element();
+                    }
+                    Some(MediaState::Loading) => {
+                        return div()
+                            .text_size(px(12.0))
+                            .opacity(0.85)
+                            .child("Loading image...")
+                            .into_any_element();
+                    }
+                    _ => {}
+                }
+            }
+            div()
+                .text_size(px(12.0))
+                .opacity(0.9)
+                .child(label)
+                .into_any_element()
+        })
+        .collect()
+}
+
+fn fit_image_size(width: i64, height: i64, max_w: f32, max_h: f32) -> (f32, f32) {
+    if width <= 0 || height <= 0 {
+        return (max_w.min(280.0), max_h.min(220.0));
+    }
+    let w = width as f32;
+    let h = height as f32;
+    let scale = (max_w / w).min(max_h / h).min(1.0);
+    ((w * scale).round().max(48.0), (h * scale).round().max(48.0))
+}

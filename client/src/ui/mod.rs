@@ -1,5 +1,7 @@
 //! Root GPUI view wiring libadwaita appearance, daemon HTTP calls, and SSE events.
 
+mod bubble;
+mod composer;
 mod context_menu;
 mod format;
 mod sidebar;
