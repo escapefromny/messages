@@ -9,7 +9,7 @@ mod text_input_ime;
 mod thread;
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
     AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
@@ -33,6 +33,8 @@ pub struct MessagesApp {
     pub(crate) error_banner: Option<String>,
     pub(crate) scroll_handle: ScrollHandle,
     scroll_to_bottom_pending: bool,
+    fast_poll_until: Option<Instant>,
+    last_poll_at: Instant,
     focus_handle: FocusHandle,
 }
 
@@ -67,6 +69,8 @@ impl MessagesApp {
             error_banner: None,
             scroll_handle: ScrollHandle::new(),
             scroll_to_bottom_pending: false,
+            fast_poll_until: None,
+            last_poll_at: Instant::now(),
             focus_handle,
         };
 
@@ -103,11 +107,11 @@ impl MessagesApp {
         })
         .detach();
 
-        // Poll health, conversation list, and only the currently open thread.
+        // 1s ticker: poll every 1s during the post-send burst, otherwise every 5s.
         let (poll_tx, poll_rx) = async_channel::bounded::<()>(1);
         std::thread::spawn(move || {
             loop {
-                std::thread::sleep(Duration::from_secs(5));
+                std::thread::sleep(Duration::from_secs(1));
                 if poll_tx.is_closed() {
                     return;
                 }
@@ -118,9 +122,17 @@ impl MessagesApp {
             while poll_rx.recv().await.is_ok() {
                 if this
                     .update(cx, |app, cx| {
-                        app.spawn_refresh(cx);
-                        if let Some(id) = app.selected_id.clone() {
-                            app.spawn_fetch_messages(id, false, cx);
+                        let now = Instant::now();
+                        let fast = app.fast_poll_until.is_some_and(|until| now < until);
+                        if !fast {
+                            app.fast_poll_until = None;
+                        }
+                        if fast || now.duration_since(app.last_poll_at) >= Duration::from_secs(5) {
+                            app.last_poll_at = now;
+                            app.spawn_refresh(cx);
+                            if let Some(id) = app.selected_id.clone() {
+                                app.spawn_fetch_messages(id, false, cx);
+                            }
                         }
                     })
                     .is_err()
@@ -282,6 +294,9 @@ impl MessagesApp {
                 let _ = this.update(cx, |app, cx| {
                     match res {
                         Ok(_) => {
+                            let now = Instant::now();
+                            app.fast_poll_until = Some(now + Duration::from_secs(10));
+                            app.last_poll_at = now;
                             app.spawn_fetch_messages(id, true, cx);
                             app.spawn_refresh(cx);
                         }
