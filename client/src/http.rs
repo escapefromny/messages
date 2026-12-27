@@ -111,6 +111,21 @@ impl DaemonClient {
         Ok(())
     }
 
+    pub fn send_reaction(&self, message_id: &str, emoji: &str, remove: bool) -> anyhow::Result<()> {
+        #[derive(Serialize)]
+        struct Body<'a> {
+            emoji: &'a str,
+            action: &'a str,
+        }
+        let action = if remove { "remove" } else { "add" };
+        let url = format!("{}/v1/messages/{message_id}/reactions", self.base_url);
+        self.agent
+            .post(&url)
+            .send_json(Body { emoji, action })
+            .context("POST /v1/messages/:id/reactions")?;
+        Ok(())
+    }
+
     pub fn fetch_media(&self, relative_url: &str) -> anyhow::Result<(String, Vec<u8>)> {
         let url = if relative_url.starts_with('/') {
             format!("{}{relative_url}", self.base_url)

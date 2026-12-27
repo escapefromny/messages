@@ -30,7 +30,7 @@ pub fn render_thread(
         .bg(p.view_bg)
         .child(render_header(app, active, corners))
         .when_some(render_status_banner(app, cx), |el, banner| el.child(banner))
-        .child(render_messages(app, active))
+        .child(render_messages(app, active, cx))
         .when(active.is_some(), |el| el.child(render_composer(app, corners, cx)))
 }
 
@@ -177,13 +177,21 @@ fn render_status_banner(app: &MessagesApp, cx: &mut Context<MessagesApp>) -> Opt
     )
 }
 
-fn render_messages(app: &MessagesApp, active: Option<&Conversation>) -> impl IntoElement {
+fn render_messages(
+    app: &MessagesApp,
+    active: Option<&Conversation>,
+    cx: &mut Context<MessagesApp>,
+) -> impl IntoElement {
     let p = &app.appearance.palette;
     let is_group = active.map(|c| c.is_group).unwrap_or(false);
     let msgs = active
         .and_then(|c| app.messages.get(&c.id))
         .map(Vec::as_slice)
         .unwrap_or(&[]);
+    let mut bubbles = Vec::with_capacity(msgs.len());
+    for msg in msgs.iter().rev() {
+        bubbles.push(render_bubble(app, msg, is_group, cx));
+    }
 
     div()
         .id("message-scroll")
@@ -195,7 +203,7 @@ fn render_messages(app: &MessagesApp, active: Option<&Conversation>) -> impl Int
         .flex()
         .flex_col()
         .gap(px(8.0))
-        .children(msgs.iter().rev().map(|msg| render_bubble(app, msg, is_group)))
+        .children(bubbles)
         .when(active.is_some() && msgs.is_empty(), |el| {
             el.child(
                 div()
@@ -206,10 +214,28 @@ fn render_messages(app: &MessagesApp, active: Option<&Conversation>) -> impl Int
         })
 }
 
-fn render_bubble(app: &MessagesApp, msg: &Message, is_group: bool) -> impl IntoElement {
+fn render_bubble(
+    app: &MessagesApp,
+    msg: &Message,
+    is_group: bool,
+    cx: &mut Context<MessagesApp>,
+) -> impl IntoElement + use<> {
     let p = &app.appearance.palette;
-    let bubble_bg = if msg.from_me { p.accent_bg } else { p.card_bg };
+    let selected = app.selected_message_id.as_deref() == Some(msg.id.as_str());
+    let mut bubble_bg = if msg.from_me { p.accent_bg } else { p.card_bg };
+    if selected {
+        if msg.from_me {
+            bubble_bg.l = (bubble_bg.l - 0.09).max(0.0);
+        } else if p.is_dark() {
+            bubble_bg.l = (bubble_bg.l + 0.08).min(1.0);
+        } else {
+            bubble_bg.l = (bubble_bg.l - 0.05).max(0.0);
+        }
+    }
     let bubble_fg = if msg.from_me { p.accent_fg } else { p.view_fg };
+    let msg_id_click = msg.id.clone();
+    let msg_id_ctx = msg.id.clone();
+    let image_url_dbl = crate::ui::context_menu::first_image_url(msg);
 
     div()
         .w_full()
@@ -229,6 +255,7 @@ fn render_bubble(app: &MessagesApp, msg: &Message, is_group: bool) -> impl IntoE
         })
         .child(
             div()
+                .id(SharedString::from(format!("msg-{}", msg.id)))
                 .max_w(px(520.0))
                 .px(px(12.0))
                 .py(px(8.0))
@@ -239,6 +266,24 @@ fn render_bubble(app: &MessagesApp, msg: &Message, is_group: bool) -> impl IntoE
                 .flex()
                 .flex_col()
                 .gap(px(4.0))
+                .cursor_pointer()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        this.select_message(msg_id_click.clone(), window, cx);
+                        if event.click_count == 2
+                            && let Some(url) = &image_url_dbl
+                        {
+                            this.open_image_url(url);
+                        }
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        this.open_context_menu(msg_id_ctx.clone(), event.position, window, cx);
+                    }),
+                )
                 .when(!msg.text.is_empty(), |el| el.child(msg.text.clone()))
                 .children(msg.attachments.iter().map(|att| {
                     let label = if att.file_name.is_empty() {

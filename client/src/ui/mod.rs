@@ -1,5 +1,6 @@
 //! Root GPUI view wiring libadwaita appearance, daemon HTTP calls, and SSE events.
 
+mod context_menu;
 mod format;
 mod sidebar;
 mod text_edit;
@@ -13,8 +14,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AppContext, Context, Entity, FocusHandle, Focusable, Image, ImageFormat, InteractiveElement,
-    IntoElement, ParentElement, Render, ScrollHandle, Styled, Window, div,
+    AppContext, ClipboardItem, Context, Entity, FocusHandle, Focusable, Image, ImageFormat,
+    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Point, Render,
+    ScrollHandle, Styled, Window, div, prelude::FluentBuilder,
 };
 
 use crate::adwaita::{Appearance, read_appearance, watch_appearance};
@@ -37,6 +39,8 @@ pub struct MessagesApp {
     pub(crate) selected_id: Option<String>,
     pub(crate) messages: HashMap<String, Vec<Message>>,
     pub(crate) media: HashMap<String, MediaState>,
+    pub(crate) selected_message_id: Option<String>,
+    pub(crate) context_menu: Option<context_menu::ContextMenuState>,
     pub(crate) composer: Entity<TextInput>,
     pub(crate) loading: bool,
     pub(crate) error_banner: Option<String>,
@@ -74,6 +78,8 @@ impl MessagesApp {
             selected_id: None,
             messages: HashMap::new(),
             media: HashMap::new(),
+            selected_message_id: None,
+            context_menu: None,
             composer,
             loading: true,
             error_banner: None,
@@ -207,6 +213,8 @@ impl MessagesApp {
 
     pub(crate) fn select_conversation(&mut self, conv_id: String, cx: &mut Context<Self>) {
         self.selected_id = Some(conv_id.clone());
+        self.selected_message_id = None;
+        self.context_menu = None;
         self.scroll_to_bottom_pending = true;
         cx.notify();
         self.spawn_fetch_messages(conv_id, true, cx);
@@ -414,6 +422,138 @@ impl MessagesApp {
             _ => {}
         }
     }
+
+    pub(crate) fn find_message(&self, msg_id: &str) -> Option<&Message> {
+        let conv_id = self.selected_id.as_deref()?;
+        self.messages
+            .get(conv_id)?
+            .iter()
+            .find(|m| m.id == msg_id)
+    }
+
+    pub(crate) fn select_message(
+        &mut self,
+        msg_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.selected_message_id = Some(msg_id);
+        self.context_menu = None;
+        self.focus_handle.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn open_context_menu(
+        &mut self,
+        msg_id: String,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.selected_message_id = Some(msg_id.clone());
+        self.context_menu = Some(context_menu::ContextMenuState {
+            message_id: msg_id,
+            position,
+        });
+        self.focus_handle.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_context_menu(&mut self, cx: &mut Context<Self>) {
+        if self.context_menu.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn react_to_message(
+        &mut self,
+        msg_id: String,
+        emoji: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.context_menu = None;
+        cx.notify();
+        let client = self.client.clone();
+        let conv_id = self.selected_id.clone();
+        let (tx, rx) = async_channel::bounded(1);
+        std::thread::spawn(move || {
+            let res = client.send_reaction(&msg_id, &emoji, false);
+            let _ = tx.send_blocking(res);
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(res) = rx.recv().await {
+                let _ = this.update(cx, |app, cx| {
+                    match res {
+                        Ok(()) => {
+                            if let Some(id) = conv_id {
+                                let now = Instant::now();
+                                app.fast_poll_until = Some(now + Duration::from_secs(10));
+                                app.last_poll_at = now;
+                                app.spawn_fetch_messages(id, false, cx);
+                            }
+                        }
+                        Err(err) => app.error_banner = Some(format!("Reaction failed: {err}")),
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn open_image_url(&self, url: &str) {
+        if let Some(MediaState::Ready(image)) = self.media.get(url) {
+            context_menu::open_bytes_externally(url, image.format(), image.bytes());
+            return;
+        }
+        let client = self.client.clone();
+        let url = url.to_owned();
+        std::thread::spawn(move || {
+            if let Ok((ct, bytes)) = client.fetch_media(&url)
+                && let Some(fmt) = image_format_from_mime(&ct)
+            {
+                context_menu::open_bytes_externally(&url, fmt, &bytes);
+            }
+        });
+    }
+
+    fn on_shell_key_down(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Ignore when the composer input owns focus.
+        if self.composer.read(cx).focus_handle.is_focused(window) {
+            return;
+        }
+        let key = event.keystroke.key.as_str();
+        let mods = &event.keystroke.modifiers;
+        match key {
+            "escape" => {
+                if self.context_menu.take().is_some() || self.selected_message_id.take().is_some() {
+                    cx.notify();
+                }
+            }
+            "space" if !mods.control && !mods.alt && !mods.platform => {
+                if let Some(id) = self.selected_message_id.clone()
+                    && let Some(msg) = self.find_message(&id)
+                    && let Some(url) = context_menu::first_image_url(msg)
+                {
+                    self.open_image_url(&url);
+                }
+            }
+            "c" if mods.control && !mods.alt && !mods.platform => {
+                if let Some(id) = self.selected_message_id.clone()
+                    && let Some(msg) = self.find_message(&id)
+                    && !msg.text.is_empty()
+                {
+                    cx.write_to_clipboard(ClipboardItem::new_string(msg.text.clone()));
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 fn image_format_from_mime(mime: &str) -> Option<ImageFormat> {
@@ -446,6 +586,8 @@ impl Render for MessagesApp {
 
         let shell = div()
             .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(Self::on_shell_key_down))
+            .relative()
             .size_full()
             .flex()
             .bg(p.window_bg)
@@ -457,7 +599,10 @@ impl Render for MessagesApp {
             .text_color(p.window_fg)
             .font_family(font)
             .child(sidebar::render_sidebar(self, corners, window, cx))
-            .child(thread::render_thread(self, corners, cx));
+            .child(thread::render_thread(self, corners, cx))
+            .when_some(context_menu::render_context_menu(self, cx), |el, menu| {
+                el.child(menu)
+            });
 
         frame.wrap(shell, p.card_border, window)
     }
