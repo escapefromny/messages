@@ -88,7 +88,7 @@ impl EditText {
     }
 
     pub fn replace(&mut self, range: Range<usize>, new: &str) {
-        let new = new.replace(['\n', '\r'], " ");
+        let new = new.replace("\r\n", "\n").replace('\r', "\n");
         let start = self.whole(range.start);
         let end = self.whole(range.end).max(start);
         self.text.replace_range(start..end, &new);
@@ -167,8 +167,8 @@ mod tests {
         edit.insert(" world");
         assert_eq!(edit.as_str(), "hello world");
         edit.select_all();
-        edit.insert("xdg:download\n");
-        assert_eq!(edit.as_str(), "xdg:download ");
+        edit.insert("hello\r\nworld");
+        assert_eq!(edit.as_str(), "hello\nworld");
     }
 
     #[test]

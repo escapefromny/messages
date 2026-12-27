@@ -17,8 +17,6 @@ pub struct TextInputElement {
 
 struct PreparedLine {
     shaped: ShapedLine,
-    start: usize,
-    end: usize,
 }
 
 pub struct PreparedInput {
@@ -120,8 +118,6 @@ impl Element for TextInputElement {
             }
             lines.push(PreparedLine {
                 shaped: shaped.clone(),
-                start: 0,
-                end: 0,
             });
             return PreparedInput {
                 lines,
@@ -163,7 +159,7 @@ impl Element for TextInputElement {
                 cursor = Some(fill(area, palette.accent_bg));
             }
 
-            lines.push(PreparedLine { shaped, start, end });
+            lines.push(PreparedLine { shaped });
         }
 
         let first_line = lines.first().map(|l| l.shaped.clone());
