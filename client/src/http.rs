@@ -1,0 +1,158 @@
+//! Blocking HTTP client and SSE stream reader for `messagesd` (zero Tokio).
+
+use std::io::{BufRead, BufReader};
+use std::time::Duration;
+
+use anyhow::Context;
+use serde::Serialize;
+
+use crate::api::{
+    Conversation, ConversationsResponse, DaemonEvent, Health, Message, MessagesResponse,
+    SendMessageResult,
+};
+
+#[derive(Debug, Clone)]
+pub struct DaemonClient {
+    base_url: String,
+    agent: ureq::Agent,
+}
+
+impl DaemonClient {
+    pub fn new(base_url: impl Into<String>) -> Self {
+        let cfg = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(15)))
+            .build();
+        Self {
+            base_url: base_url.into().trim_end_matches('/').to_owned(),
+            agent: cfg.into(),
+        }
+    }
+
+    pub fn base_url(&self) -> &str {
+        &self.base_url
+    }
+
+    pub fn health(&self) -> anyhow::Result<Health> {
+        let url = format!("{}/v1/health", self.base_url);
+        self.agent
+            .get(&url)
+            .call()
+            .context("GET /v1/health")?
+            .body_mut()
+            .read_json()
+            .context("decode /v1/health")
+    }
+
+    pub fn takeover_session(&self) -> anyhow::Result<Health> {
+        let url = format!("{}/v1/session/takeover", self.base_url);
+        self.agent
+            .post(&url)
+            .send_empty()
+            .context("POST /v1/session/takeover")?
+            .body_mut()
+            .read_json()
+            .context("decode /v1/session/takeover")
+    }
+
+    pub fn list_conversations(&self, count: usize) -> anyhow::Result<Vec<Conversation>> {
+        let url = format!("{}/v1/conversations?count={count}", self.base_url);
+        let resp: ConversationsResponse = self
+            .agent
+            .get(&url)
+            .call()
+            .context("GET /v1/conversations")?
+            .body_mut()
+            .read_json()
+            .context("decode /v1/conversations")?;
+        Ok(resp.conversations)
+    }
+
+    pub fn fetch_messages(&self, conv_id: &str, count: usize) -> anyhow::Result<Vec<Message>> {
+        let url = format!(
+            "{}/v1/conversations/{conv_id}/messages?count={count}",
+            self.base_url
+        );
+        let resp: MessagesResponse = self
+            .agent
+            .get(&url)
+            .call()
+            .context("GET /v1/conversations/:id/messages")?
+            .body_mut()
+            .read_json()
+            .context("decode messages")?;
+        Ok(resp.messages)
+    }
+
+    pub fn send_message(&self, conv_id: &str, text: &str) -> anyhow::Result<SendMessageResult> {
+        #[derive(Serialize)]
+        struct Body<'a> {
+            text: &'a str,
+        }
+        let url = format!("{}/v1/conversations/{conv_id}/messages", self.base_url);
+        self.agent
+            .post(&url)
+            .send_json(Body { text })
+            .context("POST /v1/conversations/:id/messages")?
+            .body_mut()
+            .read_json()
+            .context("decode send message response")
+    }
+
+    pub fn mark_read(&self, conv_id: &str, message_id: &str) -> anyhow::Result<()> {
+        #[derive(Serialize)]
+        struct Body<'a> {
+            message_id: &'a str,
+        }
+        let url = format!("{}/v1/conversations/{conv_id}/read", self.base_url);
+        self.agent
+            .post(&url)
+            .send_json(Body { message_id })
+            .context("POST /v1/conversations/:id/read")?;
+        Ok(())
+    }
+}
+
+/// Spawns a background thread reading SSE events from `/v1/events?since=<seq>`.
+/// Exits cleanly when the receiver is dropped.
+pub fn spawn_event_stream(base_url: String, initial_since: u64) -> async_channel::Receiver<DaemonEvent> {
+    let (tx, rx) = async_channel::unbounded();
+    std::thread::spawn(move || {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_connect(Some(Duration::from_secs(10)))
+            .build()
+            .into();
+        let mut since = initial_since;
+        while !tx.is_closed() {
+            let url = format!("{}/v1/events?since={since}", base_url.trim_end_matches('/'));
+            let Ok(resp) = agent.get(&url).call() else {
+                std::thread::sleep(Duration::from_secs(2));
+                continue;
+            };
+            let reader = BufReader::new(resp.into_body().into_reader());
+            let mut data_buf = String::new();
+            for line in reader.lines() {
+                if tx.is_closed() {
+                    return;
+                }
+                let Ok(line) = line else {
+                    break;
+                };
+                if let Some(rest) = line.strip_prefix("data:") {
+                    data_buf.push_str(rest.trim_start());
+                } else if line.is_empty() && !data_buf.is_empty() {
+                    if let Ok(evt) = serde_json::from_str::<DaemonEvent>(&data_buf) {
+                        if evt.seq > since {
+                            since = evt.seq;
+                        }
+                        if tx.send_blocking(evt).is_err() {
+                            return;
+                        }
+                    }
+                    data_buf.clear();
+                }
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    });
+    rx
+}

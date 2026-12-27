@@ -1,0 +1,318 @@
+//! Right pane: thread header, status banner, message bubbles, and composer.
+
+use gpui::{
+    Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
+    div, prelude::FluentBuilder, px,
+};
+
+use crate::api::{Conversation, Message};
+use crate::ui::MessagesApp;
+use crate::ui::format::format_time_ms;
+
+pub fn render_thread(app: &MessagesApp, cx: &mut Context<MessagesApp>) -> impl IntoElement {
+    let p = &app.appearance.palette;
+    let active = app.active_conversation();
+
+    div()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .flex()
+        .flex_col()
+        .bg(p.view_bg)
+        .child(render_header(app, active))
+        .when_some(render_status_banner(app, cx), |el, banner| el.child(banner))
+        .child(render_messages(app, active))
+        .when(active.is_some(), |el| el.child(render_composer(app, cx)))
+}
+
+fn render_header(app: &MessagesApp, active: Option<&Conversation>) -> impl IntoElement {
+    let p = &app.appearance.palette;
+    let title = active
+        .map(|c| c.display_name().to_owned())
+        .unwrap_or_else(|| "Select a conversation".to_owned());
+    let badge = active.map(|c| if c.is_rcs { "RCS" } else { "SMS" });
+
+    div()
+        .h(px(46.0))
+        .px(px(16.0))
+        .flex()
+        .items_center()
+        .justify_between()
+        .bg(p.headerbar_bg)
+        .border_b_1()
+        .border_color(p.headerbar_border)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .text_size(px(14.0))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(p.headerbar_fg)
+                        .child(title),
+                )
+                .when_some(badge, |el, label| {
+                    el.child(
+                        div()
+                            .px(px(6.0))
+                            .py(px(1.0))
+                            .rounded(px(4.0))
+                            .bg(p.card_hover)
+                            .text_size(px(10.5))
+                            .text_color(p.muted_fg)
+                            .child(label),
+                    )
+                }),
+        )
+        .child(
+            div()
+                .text_size(px(11.5))
+                .text_color(p.muted_fg)
+                .child(app.health.account.clone()),
+        )
+}
+
+fn render_status_banner(app: &MessagesApp, cx: &mut Context<MessagesApp>) -> Option<impl IntoElement> {
+    let p = &app.appearance.palette;
+    let (label, show_takeover, bg, fg) = match app.health.state.as_str() {
+        "displaced" => (
+            "Messages is open in another window.",
+            true,
+            p.warning_fg.opacity(0.16),
+            p.window_fg,
+        ),
+        "phone_offline" => (
+            "Phone is not responding — sends may fail until it reconnects.",
+            false,
+            p.warning_fg.opacity(0.16),
+            p.window_fg,
+        ),
+        "auth_expired" => (
+            "Session expired — run `messagesd pair` to reconnect.",
+            false,
+            p.destructive_bg.opacity(0.18),
+            p.window_fg,
+        ),
+        "reconnecting" => (
+            "Reconnecting to phone...",
+            false,
+            p.card_hover,
+            p.muted_fg,
+        ),
+        "unpaired" => (
+            "Daemon is unpaired — run `messagesd pair` first.",
+            false,
+            p.destructive_bg.opacity(0.18),
+            p.window_fg,
+        ),
+        _ => {
+            let err = app.error_banner.as_deref()?;
+            return Some(
+                div()
+                    .px(px(16.0))
+                    .py(px(8.0))
+                    .bg(p.destructive_bg.opacity(0.18))
+                    .border_b_1()
+                    .border_color(p.card_border)
+                    .text_size(px(12.5))
+                    .text_color(p.window_fg)
+                    .child(err.to_owned())
+                    .into_any_element(),
+            );
+        }
+    };
+
+    Some(
+        div()
+            .px(px(16.0))
+            .py(px(8.0))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.0))
+            .bg(bg)
+            .border_b_1()
+            .border_color(p.card_border)
+            .child(div().text_size(px(12.5)).text_color(fg).child(label))
+            .when(show_takeover, |el| {
+                el.child(
+                    div()
+                        .id("use-here-btn")
+                        .px(px(12.0))
+                        .py(px(4.0))
+                        .rounded(px(6.0))
+                        .bg(p.accent_bg)
+                        .text_color(p.accent_fg)
+                        .text_size(px(12.0))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| this.takeover(cx)))
+                        .child("Use here"),
+                )
+            })
+            .into_any_element(),
+    )
+}
+
+fn render_messages(app: &MessagesApp, active: Option<&Conversation>) -> impl IntoElement {
+    let p = &app.appearance.palette;
+    let is_group = active.map(|c| c.is_group).unwrap_or(false);
+    let msgs = active
+        .and_then(|c| app.messages.get(&c.id))
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+
+    div()
+        .id("message-scroll")
+        .flex_1()
+        .overflow_y_scroll()
+        .px(px(20.0))
+        .py(px(14.0))
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .children(msgs.iter().rev().map(|msg| render_bubble(app, msg, is_group)))
+        .when(active.is_some() && msgs.is_empty(), |el| {
+            el.child(
+                div()
+                    .text_size(px(13.0))
+                    .text_color(p.muted_fg)
+                    .child("No messages loaded."),
+            )
+        })
+}
+
+fn render_bubble(app: &MessagesApp, msg: &Message, is_group: bool) -> impl IntoElement {
+    let p = &app.appearance.palette;
+    let bubble_bg = if msg.from_me { p.accent_bg } else { p.card_bg };
+    let bubble_fg = if msg.from_me { p.accent_fg } else { p.view_fg };
+
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .when(msg.from_me, |el| el.items_end())
+        .when(!msg.from_me, |el| el.items_start())
+        .when(is_group && !msg.from_me && !msg.sender_name.is_empty(), |el| {
+            el.child(
+                div()
+                    .mb(px(2.0))
+                    .px(px(4.0))
+                    .text_size(px(11.0))
+                    .text_color(p.muted_fg)
+                    .child(msg.sender_name.clone()),
+            )
+        })
+        .child(
+            div()
+                .max_w(px(520.0))
+                .px(px(12.0))
+                .py(px(8.0))
+                .rounded(px(12.0))
+                .bg(bubble_bg)
+                .text_color(bubble_fg)
+                .text_size(px(13.5))
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .when(!msg.text.is_empty(), |el| el.child(msg.text.clone()))
+                .children(msg.attachments.iter().map(|att| {
+                    let label = if att.file_name.is_empty() {
+                        format!("[{}]", att.mime_type)
+                    } else {
+                        format!("Attachment: {}", att.file_name)
+                    };
+                    div()
+                        .text_size(px(12.0))
+                        .opacity(0.9)
+                        .child(label)
+                })),
+        )
+        .when(!msg.reactions.is_empty(), |el| {
+            el.child(
+                div()
+                    .mt(px(2.0))
+                    .flex()
+                    .gap(px(4.0))
+                    .children(msg.reactions.iter().map(|r| {
+                        div()
+                            .px(px(6.0))
+                            .py(px(1.0))
+                            .rounded_full()
+                            .bg(p.card_bg)
+                            .border_1()
+                            .border_color(p.card_border)
+                            .text_size(px(11.5))
+                            .text_color(p.view_fg)
+                            .child(format!("{} {}", r.emoji, r.count))
+                    })),
+            )
+        })
+        .child(
+            div()
+                .mt(px(2.0))
+                .px(px(4.0))
+                .text_size(px(10.5))
+                .text_color(p.muted_fg)
+                .child(if msg.from_me && !msg.status.is_empty() && msg.status != "unknown" {
+                    format!("{} · {}", format_time_ms(msg.timestamp_ms), msg.status)
+                } else {
+                    format_time_ms(msg.timestamp_ms)
+                }),
+        )
+}
+
+fn render_composer(app: &MessagesApp, cx: &mut Context<MessagesApp>) -> impl IntoElement {
+    let p = &app.appearance.palette;
+    let draft = app.current_draft().to_owned();
+    let is_empty = draft.trim().is_empty();
+
+    div()
+        .px(px(16.0))
+        .py(px(12.0))
+        .border_t_1()
+        .border_color(p.headerbar_border)
+        .bg(p.headerbar_bg)
+        .flex()
+        .items_center()
+        .gap(px(10.0))
+        .child(
+            div()
+                .flex_1()
+                .min_h(px(36.0))
+                .px(px(12.0))
+                .py(px(8.0))
+                .rounded(px(8.0))
+                .bg(p.input_bg)
+                .border_1()
+                .border_color(p.input_border)
+                .text_size(px(13.5))
+                .text_color(if draft.is_empty() {
+                    p.muted_fg
+                } else {
+                    p.view_fg
+                })
+                .child(if draft.is_empty() {
+                    "Message...".to_owned()
+                } else {
+                    draft
+                }),
+        )
+        .child(
+            div()
+                .id("send-btn")
+                .px(px(14.0))
+                .py(px(8.0))
+                .rounded(px(8.0))
+                .bg(if is_empty { p.card_hover } else { p.accent_bg })
+                .text_color(if is_empty { p.muted_fg } else { p.accent_fg })
+                .text_size(px(13.0))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| this.send_draft(cx)))
+                .child("Send"),
+        )
+}
