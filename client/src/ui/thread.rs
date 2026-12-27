@@ -186,6 +186,7 @@ fn render_messages(app: &MessagesApp, active: Option<&Conversation>) -> impl Int
 
     div()
         .id("message-scroll")
+        .track_scroll(&app.scroll_handle)
         .flex_1()
         .overflow_y_scroll()
         .px(px(20.0))

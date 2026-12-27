@@ -9,10 +9,11 @@ mod text_input_ime;
 mod thread;
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use gpui::{
     AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    ParentElement, Render, Styled, Window, div,
+    ParentElement, Render, ScrollHandle, Styled, Window, div,
 };
 
 use crate::adwaita::{Appearance, read_appearance, watch_appearance};
@@ -30,6 +31,8 @@ pub struct MessagesApp {
     pub(crate) composer: Entity<TextInput>,
     pub(crate) loading: bool,
     pub(crate) error_banner: Option<String>,
+    pub(crate) scroll_handle: ScrollHandle,
+    scroll_to_bottom_pending: bool,
     focus_handle: FocusHandle,
 }
 
@@ -62,6 +65,8 @@ impl MessagesApp {
             composer,
             loading: true,
             error_banner: None,
+            scroll_handle: ScrollHandle::new(),
+            scroll_to_bottom_pending: false,
             focus_handle,
         };
 
@@ -89,6 +94,34 @@ impl MessagesApp {
                 if this
                     .update(cx, |app, cx| {
                         app.handle_daemon_event(evt, cx);
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        // Poll health, conversation list, and only the currently open thread.
+        let (poll_tx, poll_rx) = async_channel::bounded::<()>(1);
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_secs(5));
+                if poll_tx.is_closed() {
+                    return;
+                }
+                let _ = poll_tx.try_send(());
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            while poll_rx.recv().await.is_ok() {
+                if this
+                    .update(cx, |app, cx| {
+                        app.spawn_refresh(cx);
+                        if let Some(id) = app.selected_id.clone() {
+                            app.spawn_fetch_messages(id, false, cx);
+                        }
                     })
                     .is_err()
                 {
@@ -159,11 +192,12 @@ impl MessagesApp {
 
     pub(crate) fn select_conversation(&mut self, conv_id: String, cx: &mut Context<Self>) {
         self.selected_id = Some(conv_id.clone());
+        self.scroll_to_bottom_pending = true;
         cx.notify();
-        self.spawn_fetch_messages(conv_id, cx);
+        self.spawn_fetch_messages(conv_id, true, cx);
     }
 
-    fn spawn_fetch_messages(&self, conv_id: String, cx: &mut Context<Self>) {
+    fn spawn_fetch_messages(&self, conv_id: String, scroll_on_load: bool, cx: &mut Context<Self>) {
         let client = self.client.clone();
         let (tx, rx) = async_channel::bounded(1);
         let id = conv_id.clone();
@@ -175,7 +209,15 @@ impl MessagesApp {
             if let Ok((id, res)) = rx.recv().await {
                 let _ = this.update(cx, |app, cx| {
                     if let Ok(list) = res {
-                        if let Some(latest) = list.first().map(|m| m.id.clone())
+                        let prev_latest = app
+                            .messages
+                            .get(&id)
+                            .and_then(|m| m.first())
+                            .map(|m| m.id.clone());
+                        let next_latest = list.first().map(|m| m.id.clone());
+                        let has_new = next_latest != prev_latest;
+
+                        if let Some(latest) = next_latest
                             && let Some(conv) = app.conversations.iter_mut().find(|c| c.id == id)
                             && conv.unread
                         {
@@ -185,6 +227,11 @@ impl MessagesApp {
                             std::thread::spawn(move || {
                                 let _ = client.mark_read(&conv_id, &latest);
                             });
+                        }
+                        if app.selected_id.as_deref() == Some(id.as_str())
+                            && (scroll_on_load || has_new)
+                        {
+                            app.scroll_to_bottom_pending = true;
                         }
                         app.messages.insert(id, list);
                     }
@@ -241,7 +288,10 @@ impl MessagesApp {
             if let Ok((id, res)) = rx.recv().await {
                 let _ = this.update(cx, |app, cx| {
                     match res {
-                        Ok(_) => app.spawn_fetch_messages(id, cx),
+                        Ok(_) => {
+                            app.spawn_fetch_messages(id, true, cx);
+                            app.spawn_refresh(cx);
+                        }
                         Err(err) => app.error_banner = Some(format!("Send failed: {err}")),
                     }
                     cx.notify();
@@ -284,8 +334,13 @@ impl MessagesApp {
                     if let Some(existing) = list.iter_mut().find(|m| m.id == msg.id) {
                         *existing = msg;
                     } else {
+                        let is_active =
+                            self.selected_id.as_deref() == Some(msg.conversation_id.as_str());
                         list.insert(0, msg);
                         list.sort_by_key(|m| std::cmp::Reverse(m.timestamp_ms));
+                        if is_active {
+                            self.scroll_to_bottom_pending = true;
+                        }
                     }
                     cx.notify();
                 }
@@ -297,6 +352,13 @@ impl MessagesApp {
 
 impl Render for MessagesApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.scroll_to_bottom_pending {
+            self.scroll_to_bottom_pending = false;
+            let handle = self.scroll_handle.clone();
+            window.on_next_frame(move |_, _| {
+                handle.scroll_to_bottom();
+            });
+        }
         let p = &self.appearance.palette;
         let font = self.appearance.font_family.clone();
         let frame = crate::window_frame::WindowFrame::of(window);
