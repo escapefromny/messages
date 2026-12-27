@@ -266,9 +266,16 @@ fn render_attachments(app: &MessagesApp, msg: &Message) -> Vec<gpui::AnyElement>
                             .into_any_element();
                     }
                     Some(MediaState::Loading) => {
+                        let (w, h) = fit_image_size(att.width, att.height, 360.0, 320.0);
                         return div()
+                            .w(px(w))
+                            .h(px(h))
+                            .rounded(px(8.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
                             .text_size(px(12.0))
-                            .opacity(0.85)
+                            .opacity(0.65)
                             .child("Loading image...")
                             .into_any_element();
                     }

@@ -203,22 +203,17 @@ fn render_messages(
         bubbles.push(render_bubble(app, msg, is_group, cx));
     }
 
-    div()
-        .id("message-scroll")
-        .flex_1()
-        .min_h_0()
-        .overflow_y_scroll()
-        .track_scroll(&app.scroll_handle)
-        .vertical_scrollbar(&app.scroll_handle)
-        .px(px(20.0))
-        .pt(px(14.0))
-        .pb(px(92.0))
+    let inner = div()
+        .min_h_full()
+        .w_full()
         .flex()
         .flex_col()
+        .justify_end()
         .gap(px(8.0))
         .children(bubbles)
         .when(active.is_some() && msgs.is_empty(), |el| {
-            let loaded = active.is_some_and(|c| app.messages.contains_key(&c.id));
+            let conv = active.expect("checked is_some");
+            let loaded = app.messages.contains_key(&conv.id);
             if loaded {
                 el.child(
                     div()
@@ -226,7 +221,7 @@ fn render_messages(
                         .text_color(p.muted_fg)
                         .child("No messages yet."),
                 )
-            } else {
+            } else if app.show_thread_skeleton(&conv.id) {
                 let rows = [
                     (false, 220.0),
                     (true, 180.0),
@@ -245,9 +240,24 @@ fn render_messages(
                             Skeleton::new()
                                 .w(px(width))
                                 .h(px(36.0))
-                                .rounded(px(12.0)),
+                                .rounded(px(12.0))
+                                .bg(p.card_bg),
                         )
                 }))
+            } else {
+                el
             }
-        })
+        });
+
+    div()
+        .id("message-scroll")
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .track_scroll(&app.scroll_handle)
+        .vertical_scrollbar(&app.scroll_handle)
+        .px(px(20.0))
+        .pt(px(14.0))
+        .pb(px(92.0))
+        .child(inner)
 }

@@ -1,0 +1,256 @@
+//! User actions triggered from the UI: conversation switching, sending, reactions, menus.
+
+use std::time::{Duration, Instant};
+
+use gpui::{Context, Focusable, Point, Pixels, Window};
+
+use crate::api::Message;
+use crate::ui::context_menu;
+use crate::ui::sync::image_format_from_mime;
+use crate::ui::{MediaState, MessagesApp, SKELETON_DELAY};
+
+impl MessagesApp {
+    pub(crate) fn select_conversation(&mut self, conv_id: String, cx: &mut Context<Self>) {
+        if self.selected_id.as_deref() == Some(conv_id.as_str()) {
+            return;
+        }
+        self.selected_id = Some(conv_id.clone());
+        self.selected_message_id = None;
+        self.context_menu = None;
+        self.replying_to = None;
+        self.scroll_to_bottom_pending = true;
+
+        if !self.messages.contains_key(&conv_id) {
+            self.thread_loading_since = Some((conv_id.clone(), Instant::now()));
+            let delay_id = conv_id.clone();
+            let (tx, rx) = async_channel::bounded::<()>(1);
+            std::thread::spawn(move || {
+                std::thread::sleep(SKELETON_DELAY);
+                let _ = tx.try_send(());
+            });
+            cx.spawn(async move |this, cx| {
+                if rx.recv().await.is_ok() {
+                    let _ = this.update(cx, |app, cx| {
+                        let still_waiting = app
+                            .thread_loading_since
+                            .as_ref()
+                            .is_some_and(|(id, _)| id == &delay_id)
+                            && !app.messages.contains_key(&delay_id);
+                        if still_waiting {
+                            cx.notify();
+                        }
+                    });
+                }
+            })
+            .detach();
+        } else {
+            self.thread_loading_since = None;
+        }
+
+        cx.notify();
+        self.spawn_fetch_messages(conv_id, true, cx);
+    }
+
+    pub(crate) fn takeover(&mut self, cx: &mut Context<Self>) {
+        let client = self.client.clone();
+        let (tx, rx) = async_channel::bounded(1);
+        std::thread::spawn(move || {
+            let _ = tx.send_blocking(client.takeover_session());
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(res) = rx.recv().await {
+                let _ = this.update(cx, |app, cx| {
+                    match res {
+                        Ok(h) => {
+                            app.health = h;
+                            app.error_banner = None;
+                            app.spawn_refresh(cx);
+                        }
+                        Err(err) => app.error_banner = Some(format!("Takeover failed: {err}")),
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn send_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(conv_id) = self.selected_id.clone() else {
+            return;
+        };
+        let text = self.composer.read(cx).value().trim().to_owned();
+        if text.is_empty() {
+            return;
+        }
+        let reply_to_id = self.replying_to.take().map(|m| m.id);
+        self.composer
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        cx.notify();
+
+        let client = self.client.clone();
+        let (tx, rx) = async_channel::bounded(1);
+        let id = conv_id.clone();
+        std::thread::spawn(move || {
+            let res = client.send_message(&id, &text, reply_to_id.as_deref());
+            let _ = tx.send_blocking((id, res));
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok((id, res)) = rx.recv().await {
+                let _ = this.update(cx, |app, cx| {
+                    match res {
+                        Ok(_) => {
+                            let now = Instant::now();
+                            app.fast_poll_until = Some(now + Duration::from_secs(10));
+                            app.last_poll_at = now;
+                            app.spawn_fetch_messages(id, true, cx);
+                            app.spawn_refresh(cx);
+                        }
+                        Err(err) => app.error_banner = Some(format!("Send failed: {err}")),
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn select_message(
+        &mut self,
+        msg_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.selected_message_id = Some(msg_id);
+        self.context_menu = None;
+        self.focus_handle.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn open_context_menu(
+        &mut self,
+        msg_id: String,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.selected_message_id = Some(msg_id.clone());
+        self.context_menu = Some(context_menu::ContextMenuState {
+            message_id: msg_id,
+            position,
+        });
+        self.focus_handle.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_context_menu(&mut self, cx: &mut Context<Self>) {
+        if self.context_menu.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn start_reply(
+        &mut self,
+        msg: Message,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.replying_to = Some(msg);
+        self.context_menu = None;
+        let handle = self.composer.read(cx).focus_handle(cx).clone();
+        handle.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_reply(&mut self, cx: &mut Context<Self>) {
+        if self.replying_to.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn delete_message(&mut self, msg_id: String, cx: &mut Context<Self>) {
+        self.context_menu = None;
+        if self.selected_message_id.as_deref() == Some(msg_id.as_str()) {
+            self.selected_message_id = None;
+        }
+        if let Some(conv_id) = &self.selected_id
+            && let Some(list) = self.messages.get_mut(conv_id)
+        {
+            list.retain(|m| m.id != msg_id);
+        }
+        cx.notify();
+        let client = self.client.clone();
+        let conv_id = self.selected_id.clone();
+        let (tx, rx) = async_channel::bounded(1);
+        std::thread::spawn(move || {
+            let res = client.delete_message(&msg_id);
+            let _ = tx.send_blocking(res);
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(res) = rx.recv().await {
+                let _ = this.update(cx, |app, cx| {
+                    if let Err(err) = res {
+                        app.error_banner = Some(format!("Delete failed: {err}"));
+                        if let Some(id) = conv_id {
+                            app.spawn_fetch_messages(id, false, cx);
+                        }
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn react_to_message(
+        &mut self,
+        msg_id: String,
+        emoji: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.context_menu = None;
+        cx.notify();
+        let client = self.client.clone();
+        let conv_id = self.selected_id.clone();
+        let (tx, rx) = async_channel::bounded(1);
+        std::thread::spawn(move || {
+            let res = client.send_reaction(&msg_id, &emoji, false);
+            let _ = tx.send_blocking(res);
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(res) = rx.recv().await {
+                let _ = this.update(cx, |app, cx| {
+                    match res {
+                        Ok(()) => {
+                            if let Some(id) = conv_id {
+                                let now = Instant::now();
+                                app.fast_poll_until = Some(now + Duration::from_secs(10));
+                                app.last_poll_at = now;
+                                app.spawn_fetch_messages(id, false, cx);
+                            }
+                        }
+                        Err(err) => app.error_banner = Some(format!("Reaction failed: {err}")),
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn open_image_url(&self, url: &str) {
+        if let Some(MediaState::Ready(image)) = self.media.get(url) {
+            context_menu::open_bytes_externally(url, image.format(), image.bytes());
+            return;
+        }
+        let client = self.client.clone();
+        let url = url.to_owned();
+        std::thread::spawn(move || {
+            if let Ok((ct, bytes)) = client.fetch_media(&url)
+                && let Some(fmt) = image_format_from_mime(&ct)
+            {
+                context_menu::open_bytes_externally(&url, fmt, &bytes);
+            }
+        });
+    }
+}
