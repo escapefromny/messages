@@ -6,29 +6,52 @@ mod config;
 mod http;
 mod ui;
 
-use gpui::{AppContext, Bounds, WindowBounds, WindowOptions, px, size};
+use gpui::{
+    App, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions, px,
+    size,
+};
 
 use crate::config::Config;
 use crate::ui::MessagesApp;
 
 fn main() {
     let cfg = Config::load();
-    let app = gpui_platform::application();
-    app.run(move |cx| {
+    gpui_platform::application().run(move |cx: &mut App| {
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
+
         let bounds = Bounds::centered(None, size(px(1080.0), px(720.0)), cx);
         let daemon_url = cfg.daemon_url.clone();
-        let _ = cx.open_window(
+        let opening = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(760.0), px(480.0))),
-                titlebar: Some(gpui::TitlebarOptions {
+                titlebar: Some(TitlebarOptions {
                     title: Some("Messages".into()),
                     ..Default::default()
                 }),
+                window_decorations: Some(WindowDecorations::Client),
                 app_id: Some("org.escapefromny.Messages".to_owned()),
                 ..Default::default()
             },
             move |window, cx| cx.new(|cx| MessagesApp::new(daemon_url, window, cx)),
         );
+
+        cx.spawn(async move |cx| {
+            if opening.await.is_err() {
+                cx.update(|cx| {
+                    if cx.windows().is_empty() {
+                        cx.quit();
+                    }
+                });
+            }
+        })
+        .detach();
+
+        cx.activate(true);
     });
 }
