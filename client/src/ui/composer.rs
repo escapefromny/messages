@@ -1,15 +1,13 @@
 //! Minimal bottom message composer matching Google Messages:
-//! left media icons, seamless rounded pill, 5-line auto-growing editor, inline send icon.
+//! left media icons, seamless rounded pill, gpui-component multi-line Textarea, inline send icon.
 
 use gpui::{
     Context, Corners, InteractiveElement, IntoElement, ParentElement, Pixels,
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
+use gpui_component::input::Textarea;
 
 use crate::ui::MessagesApp;
-use crate::ui::text_input_element::LINE_HEIGHT;
-
-const MAX_VISIBLE_LINES: f32 = 5.0;
 
 pub fn render_composer(
     app: &MessagesApp,
@@ -18,7 +16,6 @@ pub fn render_composer(
 ) -> impl IntoElement {
     let p = &app.appearance.palette;
     let is_empty = app.composer_is_empty(cx);
-    let max_editor_h = LINE_HEIGHT * MAX_VISIBLE_LINES;
 
     let icon_btn = |id: &'static str, glyph: &'static str| {
         div()
@@ -131,27 +128,22 @@ pub fn render_composer(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .pl(px(16.0))
+                        .pl(px(12.0))
                         .pr(px(8.0))
-                        .py(px(6.0))
+                        .py(px(4.0))
                         .rounded(px(20.0))
                         .border_1()
                         .border_color(p.input_border)
                         .bg(p.view_bg)
                         .flex()
                         .items_end()
-                        .gap(px(8.0))
+                        .gap(px(6.0))
                         .child(
-                            div()
-                                .id("composer-scroll")
-                                .track_scroll(&app.composer_scroll_handle)
-                                .flex_1()
-                                .min_w_0()
-                                .min_h(LINE_HEIGHT)
-                                .max_h(max_editor_h)
-                                .my(px(4.0))
-                                .overflow_y_scroll()
-                                .child(app.composer.clone()),
+                            div().flex_1().min_w_0().text_size(px(13.5)).child(
+                                Textarea::new(&app.composer)
+                                    .appearance(false)
+                                    .bordered(false),
+                            ),
                         )
                         .child(
                             div()
@@ -167,7 +159,9 @@ pub fn render_composer(
                                 .text_color(if is_empty { p.muted_fg } else { p.accent_bg })
                                 .cursor_pointer()
                                 .hover(|s| s.bg(p.card_hover))
-                                .on_click(cx.listener(|this, _, _, cx| this.send_draft(cx)))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.send_draft(window, cx);
+                                }))
                                 .child("➤"),
                         ),
                 ),

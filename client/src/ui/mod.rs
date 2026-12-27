@@ -5,10 +5,6 @@ mod composer;
 mod context_menu;
 mod format;
 mod sidebar;
-mod text_edit;
-mod text_input;
-mod text_input_element;
-mod text_input_ime;
 mod thread;
 
 use std::collections::HashMap;
@@ -24,7 +20,8 @@ use gpui::{
 use crate::adwaita::{Appearance, read_appearance, watch_appearance};
 use crate::api::{Conversation, DaemonEvent, Health, Message};
 use crate::http::{DaemonClient, spawn_event_stream};
-use text_input::{TextInput, TextInputEvent};
+use gpui_component::input::{InputEvent, TextareaState};
+use gpui_component::{Theme, ThemeMode};
 
 #[derive(Clone)]
 pub(crate) enum MediaState {
@@ -44,13 +41,12 @@ pub struct MessagesApp {
     pub(crate) selected_message_id: Option<String>,
     pub(crate) context_menu: Option<context_menu::ContextMenuState>,
     pub(crate) replying_to: Option<Message>,
-    pub(crate) composer: Entity<TextInput>,
+    pub(crate) composer: Entity<TextareaState>,
     pub(crate) loading: bool,
     pub(crate) error_banner: Option<String>,
     pub(crate) scroll_handle: ScrollHandle,
     scroll_to_bottom_pending: bool,
-    pub(crate) composer_scroll_handle: ScrollHandle,
-    composer_scroll_pending: bool,
+    last_placeholder: &'static str,
     fast_poll_until: Option<Instant>,
     last_poll_at: Instant,
     focus_handle: FocusHandle,
@@ -67,13 +63,19 @@ impl MessagesApp {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
         let appearance = read_appearance();
-        let composer = cx.new(|cx| TextInput::new("composer", "Message...", appearance.palette, cx));
-        cx.subscribe(&composer, |this: &mut Self, _, event: &TextInputEvent, cx| match event {
-            TextInputEvent::Changed => {
-                this.composer_scroll_pending = true;
-                cx.notify();
+        let composer = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(1, 5)
+                .soft_wrap(true)
+                .submit_on_enter(true)
+                .placeholder("Message...")
+        });
+        cx.subscribe_in(&composer, window, |this: &mut Self, _, event: &InputEvent, window, cx| {
+            match event {
+                InputEvent::Change => cx.notify(),
+                InputEvent::PressEnter { shift: false, .. } => this.send_draft(window, cx),
+                _ => {}
             }
-            TextInputEvent::Submit => this.send_draft(cx),
         })
         .detach();
         let client = DaemonClient::new(daemon_url.clone());
@@ -94,8 +96,7 @@ impl MessagesApp {
             error_banner: None,
             scroll_handle: ScrollHandle::new(),
             scroll_to_bottom_pending: false,
-            composer_scroll_handle: ScrollHandle::new(),
-            composer_scroll_pending: false,
+            last_placeholder: "Message...",
             fast_poll_until: None,
             last_poll_at: Instant::now(),
             focus_handle,
@@ -108,7 +109,12 @@ impl MessagesApp {
                     .update(cx, |app, cx| {
                         let pal = next.palette;
                         app.appearance = next;
-                        app.composer.update(cx, |input, cx| input.set_palette(pal, cx));
+                        let mode = if pal.is_dark() {
+                            ThemeMode::Dark
+                        } else {
+                            ThemeMode::Light
+                        };
+                        Theme::change(mode, None, cx);
                         cx.notify();
                     })
                     .is_err()
@@ -180,7 +186,7 @@ impl MessagesApp {
     }
 
     pub(crate) fn composer_is_empty(&self, cx: &gpui::App) -> bool {
-        self.composer.read(cx).text().trim().is_empty()
+        self.composer.read(cx).value().trim().is_empty()
     }
 
     fn spawn_refresh(&self, cx: &mut Context<Self>) {
@@ -224,13 +230,6 @@ impl MessagesApp {
 
     pub(crate) fn select_conversation(&mut self, conv_id: String, cx: &mut Context<Self>) {
         self.selected_id = Some(conv_id.clone());
-        let is_rcs = self
-            .conversations
-            .iter()
-            .find(|c| c.id == conv_id)
-            .is_some_and(|c| c.is_rcs);
-        let ph = if is_rcs { "RCS message" } else { "Text message" };
-        self.composer.update(cx, |input, cx| input.set_placeholder(ph, cx));
         self.selected_message_id = None;
         self.context_menu = None;
         self.replying_to = None;
@@ -356,16 +355,17 @@ impl MessagesApp {
         .detach();
     }
 
-    pub(crate) fn send_draft(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn send_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(conv_id) = self.selected_id.clone() else {
             return;
         };
-        let text = self.composer.read(cx).text().trim().to_owned();
+        let text = self.composer.read(cx).value().trim().to_owned();
         if text.is_empty() {
             return;
         }
         let reply_to_id = self.replying_to.take().map(|m| m.id);
-        self.composer.update(cx, |input, cx| input.clear(cx));
+        self.composer
+            .update(cx, |input, cx| input.set_value("", window, cx));
         cx.notify();
 
         let client = self.client.clone();
@@ -493,7 +493,7 @@ impl MessagesApp {
     ) {
         self.replying_to = Some(msg);
         self.context_menu = None;
-        let handle = self.composer.read(cx).focus_handle.clone();
+        let handle = self.composer.read(cx).focus_handle(cx).clone();
         handle.focus(window, cx);
         cx.notify();
     }
@@ -597,7 +597,7 @@ impl MessagesApp {
         cx: &mut Context<Self>,
     ) {
         // Ignore when the composer input owns focus.
-        if self.composer.read(cx).focus_handle.is_focused(window) {
+        if self.composer.read(cx).focus_handle(cx).is_focused(window) {
             return;
         }
         let key = event.keystroke.key.as_str();
@@ -652,12 +652,15 @@ impl Render for MessagesApp {
                 handle.scroll_to_bottom();
             });
         }
-        if self.composer_scroll_pending {
-            self.composer_scroll_pending = false;
-            let handle = self.composer_scroll_handle.clone();
-            window.on_next_frame(move |_, _| {
-                handle.scroll_to_bottom();
-            });
+        let desired_ph = match self.active_conversation() {
+            Some(c) if c.is_rcs => "RCS message",
+            Some(_) => "Text message",
+            None => "Message...",
+        };
+        if desired_ph != self.last_placeholder {
+            self.last_placeholder = desired_ph;
+            self.composer
+                .update(cx, |input, cx| input.set_placeholder(desired_ph, window, cx));
         }
         let p = &self.appearance.palette;
         let font = self.appearance.font_family.clone();

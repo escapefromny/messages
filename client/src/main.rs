@@ -20,6 +20,14 @@ use crate::window_frame::WindowFrame;
 fn main() {
     let cfg = Config::load();
     gpui_platform::application().run(move |cx: &mut App| {
+        gpui_component::init(cx);
+        let init_mode = if adwaita::read_appearance().palette.is_dark() {
+            gpui_component::ThemeMode::Dark
+        } else {
+            gpui_component::ThemeMode::Light
+        };
+        gpui_component::Theme::change(init_mode, None, cx);
+
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
