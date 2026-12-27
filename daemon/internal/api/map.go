@@ -157,13 +157,16 @@ func MapMessage(m *gmproto.Message) Message {
 
 func mapAttachment(msgID string, idx int, mc *gmproto.MediaContent) Attachment {
 	mediaID := mc.GetMediaID()
+	if mediaID == "" {
+		mediaID = mc.GetThumbnailMediaID()
+	}
 	id := mediaID
 	if id == "" {
 		id = fmt.Sprintf("%s-%d", msgID, idx)
 	}
 	mediaURL := ""
-	if mediaID != "" {
-		mediaURL = "/v1/media/" + url.PathEscape(mediaID)
+	if mediaID != "" || len(mc.GetMediaData()) > 0 {
+		mediaURL = "/v1/media/" + url.PathEscape(id)
 	}
 	return Attachment{
 		ID:        id,

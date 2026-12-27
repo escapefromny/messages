@@ -241,14 +241,28 @@ fn render_bubble(app: &MessagesApp, msg: &Message, is_group: bool) -> impl IntoE
                 .gap(px(4.0))
                 .when(!msg.text.is_empty(), |el| el.child(msg.text.clone()))
                 .children(msg.attachments.iter().map(|att| {
+                    let label = if att.file_name.is_empty() {
+                        format!("[{}]", att.mime_type)
+                    } else {
+                        format!("Attachment: {}", att.file_name)
+                    };
                     if att.mime_type.starts_with("image/") {
                         match app.media.get(&att.url) {
                             Some(MediaState::Ready(image)) => {
+                                let (w, h) = fit_image_size(att.width, att.height, 360.0, 320.0);
+                                let fallback = label.clone();
                                 return img(image.clone())
-                                    .max_w(px(360.0))
-                                    .max_h(px(320.0))
+                                    .w(px(w))
+                                    .h(px(h))
                                     .rounded(px(8.0))
                                     .object_fit(ObjectFit::Contain)
+                                    .with_fallback(move || {
+                                        div()
+                                            .text_size(px(12.0))
+                                            .opacity(0.9)
+                                            .child(fallback.clone())
+                                            .into_any_element()
+                                    })
                                     .into_any_element();
                             }
                             Some(MediaState::Loading) => {
@@ -261,11 +275,6 @@ fn render_bubble(app: &MessagesApp, msg: &Message, is_group: bool) -> impl IntoE
                             _ => {}
                         }
                     }
-                    let label = if att.file_name.is_empty() {
-                        format!("[{}]", att.mime_type)
-                    } else {
-                        format!("Attachment: {}", att.file_name)
-                    };
                     div()
                         .text_size(px(12.0))
                         .opacity(0.9)
@@ -340,4 +349,14 @@ fn render_composer(
                 .on_click(cx.listener(|this, _, _, cx| this.send_draft(cx)))
                 .child("Send"),
         )
+}
+
+fn fit_image_size(width: i64, height: i64, max_w: f32, max_h: f32) -> (f32, f32) {
+    if width <= 0 || height <= 0 {
+        return (max_w.min(280.0), max_h.min(220.0));
+    }
+    let w = width as f32;
+    let h = height as f32;
+    let scale = (max_w / w).min(max_h / h).min(1.0);
+    ((w * scale).round().max(48.0), (h * scale).round().max(48.0))
 }

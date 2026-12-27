@@ -232,28 +232,59 @@ func (b *Bridge) persistMessage(m api.Message) {
 }
 
 func (b *Bridge) cacheMediaFromMessage(m *gmproto.Message) {
+	idx := 0
 	for _, info := range m.GetMessageInfo() {
 		if info == nil {
 			continue
 		}
-		b.recordMediaMeta(info.GetMediaContent())
+		if media := info.GetMediaContent(); media != nil {
+			b.recordMediaMeta(m.GetMessageID(), idx, media)
+			idx++
+		}
 		if loc := info.GetLocationContent(); loc != nil {
-			b.recordMediaMeta(loc.GetMediaContent())
+			if media := loc.GetMediaContent(); media != nil {
+				b.recordMediaMeta(m.GetMessageID(), idx, media)
+				idx++
+			}
 		}
 	}
 }
 
-func (b *Bridge) recordMediaMeta(mc *gmproto.MediaContent) {
-	if mc == nil || mc.GetMediaID() == "" || len(mc.GetDecryptionKey()) == 0 {
+func (b *Bridge) recordMediaMeta(msgID string, idx int, mc *gmproto.MediaContent) {
+	if mc == nil {
 		return
 	}
-	key := make([]byte, len(mc.GetDecryptionKey()))
-	copy(key, mc.GetDecryptionKey())
-	b.mu.Lock()
-	b.mediaKeys[mc.GetMediaID()] = mediaMeta{
-		key:      key,
-		mimeType: mc.GetMimeType(),
-		fileName: mc.GetMediaName(),
+	mediaID := mc.GetMediaID()
+	rawKey := mc.GetDecryptionKey()
+	if mediaID == "" || len(rawKey) == 0 {
+		if thumbID := mc.GetThumbnailMediaID(); thumbID != "" && len(mc.GetThumbnailDecryptionKey()) > 0 {
+			mediaID = thumbID
+			rawKey = mc.GetThumbnailDecryptionKey()
+		}
 	}
-	b.mu.Unlock()
+	if mediaID != "" && len(rawKey) > 0 {
+		key := make([]byte, len(rawKey))
+		copy(key, rawKey)
+		b.mu.Lock()
+		b.mediaKeys[mediaID] = mediaMeta{
+			key:      key,
+			mimeType: mc.GetMimeType(),
+			fileName: mc.GetMediaName(),
+		}
+		b.mu.Unlock()
+		return
+	}
+	if data := mc.GetMediaData(); len(data) > 0 && b.db != nil {
+		id := mc.GetMediaID()
+		if id == "" {
+			id = fmt.Sprintf("%s-%d", msgID, idx)
+		}
+		mimeType := mc.GetMimeType()
+		if mimeType == "" {
+			mimeType = "application/octet-stream"
+		}
+		if err := b.db.SaveMedia(id, mimeType, mc.GetMediaName(), data); err != nil {
+			b.log.Error().Err(err).Str("media_id", id).Msg("failed to cache inline media")
+		}
+	}
 }
