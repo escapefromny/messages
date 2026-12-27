@@ -49,6 +49,8 @@ pub struct MessagesApp {
     pub(crate) error_banner: Option<String>,
     pub(crate) scroll_handle: ScrollHandle,
     scroll_to_bottom_pending: bool,
+    pub(crate) composer_scroll_handle: ScrollHandle,
+    composer_scroll_pending: bool,
     fast_poll_until: Option<Instant>,
     last_poll_at: Instant,
     focus_handle: FocusHandle,
@@ -67,7 +69,10 @@ impl MessagesApp {
         let appearance = read_appearance();
         let composer = cx.new(|cx| TextInput::new("composer", "Message...", appearance.palette, cx));
         cx.subscribe(&composer, |this: &mut Self, _, event: &TextInputEvent, cx| match event {
-            TextInputEvent::Changed => cx.notify(),
+            TextInputEvent::Changed => {
+                this.composer_scroll_pending = true;
+                cx.notify();
+            }
             TextInputEvent::Submit => this.send_draft(cx),
         })
         .detach();
@@ -89,6 +94,8 @@ impl MessagesApp {
             error_banner: None,
             scroll_handle: ScrollHandle::new(),
             scroll_to_bottom_pending: false,
+            composer_scroll_handle: ScrollHandle::new(),
+            composer_scroll_pending: false,
             fast_poll_until: None,
             last_poll_at: Instant::now(),
             focus_handle,
@@ -641,6 +648,13 @@ impl Render for MessagesApp {
         if self.scroll_to_bottom_pending {
             self.scroll_to_bottom_pending = false;
             let handle = self.scroll_handle.clone();
+            window.on_next_frame(move |_, _| {
+                handle.scroll_to_bottom();
+            });
+        }
+        if self.composer_scroll_pending {
+            self.composer_scroll_pending = false;
+            let handle = self.composer_scroll_handle.clone();
             window.on_next_frame(move |_, _| {
                 handle.scroll_to_bottom();
             });

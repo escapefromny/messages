@@ -144,6 +144,7 @@ pub fn render_composer(
                         .child(
                             div()
                                 .id("composer-scroll")
+                                .track_scroll(&app.composer_scroll_handle)
                                 .flex_1()
                                 .min_w_0()
                                 .min_h(LINE_HEIGHT)
