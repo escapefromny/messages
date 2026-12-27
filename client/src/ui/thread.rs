@@ -1,9 +1,10 @@
-//! Right pane: thread header, status banner, and scrollable message list.
+//! Right pane: thread header, status banner, and `gpui_component::message_scroller`.
 
 use gpui::{
     Context, Corners, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement,
     Pixels, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
+use gpui_component::message_scroller::MessageScroller;
 
 use crate::api::Conversation;
 use crate::title_bar;
@@ -181,33 +182,51 @@ fn render_messages(
     cx: &mut Context<MessagesApp>,
 ) -> impl IntoElement {
     let p = &app.appearance.palette;
-    let is_group = active.map(|c| c.is_group).unwrap_or(false);
-    let msgs = active
+    let is_empty = active
         .and_then(|c| app.messages.get(&c.id))
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
-    let mut bubbles = Vec::with_capacity(msgs.len());
-    for msg in msgs.iter().rev() {
-        bubbles.push(render_bubble(app, msg, is_group, cx));
+        .is_none_or(Vec::is_empty);
+    if is_empty {
+        return div()
+            .flex_1()
+            .px(px(20.0))
+            .py(px(14.0))
+            .text_size(px(13.0))
+            .text_color(p.muted_fg)
+            .when(active.is_some(), |el| el.child("No messages loaded."))
+            .into_any_element();
     }
 
+    let entity = cx.entity();
     div()
-        .id("message-scroll")
-        .track_scroll(&app.scroll_handle)
         .flex_1()
-        .overflow_y_scroll()
-        .px(px(20.0))
-        .py(px(14.0))
-        .flex()
-        .flex_col()
-        .gap(px(8.0))
-        .children(bubbles)
-        .when(active.is_some() && msgs.is_empty(), |el| {
-            el.child(
-                div()
-                    .text_size(px(13.0))
-                    .text_color(p.muted_fg)
-                    .child("No messages loaded."),
+        .min_h_0()
+        .child(
+            MessageScroller::new(
+                "message-scroll",
+                app.scroller.clone(),
+                move |ix, _window, cx| {
+                    entity.update(cx, |this, cx| {
+                        let Some(conv) = this.active_conversation() else {
+                            return div().into_any_element();
+                        };
+                        let is_group = conv.is_group;
+                        let Some(msgs) = this.messages.get(&conv.id) else {
+                            return div().into_any_element();
+                        };
+                        let Some(msg) = msgs.iter().rev().nth(ix).cloned() else {
+                            return div().into_any_element();
+                        };
+                        div()
+                            .px(px(20.0))
+                            .py(px(4.0))
+                            .child(render_bubble(this, &msg, is_group, cx))
+                            .into_any_element()
+                    })
+                },
             )
-        })
+            .scrollbar(true)
+            .jump_button(true)
+            .with_bottom_fade(p.view_bg),
+        )
+        .into_any_element()
 }

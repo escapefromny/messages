@@ -13,14 +13,15 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     AppContext, ClipboardItem, Context, Entity, FocusHandle, Focusable, Image, ImageFormat,
-    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Point, Render,
-    ScrollHandle, Styled, Window, div, prelude::FluentBuilder,
+    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Point, Render, Styled,
+    Window, div, prelude::FluentBuilder,
 };
 
 use crate::adwaita::{Appearance, read_appearance, watch_appearance};
 use crate::api::{Conversation, DaemonEvent, Health, Message};
 use crate::http::{DaemonClient, spawn_event_stream};
 use gpui_component::input::{InputEvent, TextareaState};
+use gpui_component::message_scroller::MessageScrollerState;
 
 #[derive(Clone)]
 pub(crate) enum MediaState {
@@ -43,8 +44,7 @@ pub struct MessagesApp {
     pub(crate) composer: Entity<TextareaState>,
     pub(crate) loading: bool,
     pub(crate) error_banner: Option<String>,
-    pub(crate) scroll_handle: ScrollHandle,
-    scroll_to_bottom_pending: bool,
+    pub(crate) scroller: Entity<MessageScrollerState>,
     last_placeholder: &'static str,
     fast_poll_until: Option<Instant>,
     last_poll_at: Instant,
@@ -79,6 +79,7 @@ impl MessagesApp {
         .detach();
         let client = DaemonClient::new(daemon_url.clone());
 
+        let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
         let app = Self {
             appearance,
             client,
@@ -93,8 +94,7 @@ impl MessagesApp {
             composer,
             loading: true,
             error_banner: None,
-            scroll_handle: ScrollHandle::new(),
-            scroll_to_bottom_pending: false,
+            scroller,
             last_placeholder: "Message...",
             fast_poll_until: None,
             last_poll_at: Instant::now(),
@@ -227,7 +227,11 @@ impl MessagesApp {
         self.selected_message_id = None;
         self.context_menu = None;
         self.replying_to = None;
-        self.scroll_to_bottom_pending = true;
+        let len = self.messages.get(&conv_id).map_or(0, Vec::len);
+        self.scroller.update(cx, |s, cx| {
+            s.reset(len, cx);
+            s.scroll_to_end(cx);
+        });
         cx.notify();
         self.spawn_fetch_messages(conv_id, true, cx);
     }
@@ -263,13 +267,23 @@ impl MessagesApp {
                                 let _ = client.mark_read(&conv_id, &latest);
                             });
                         }
-                        if app.selected_id.as_deref() == Some(id.as_str())
-                            && (scroll_on_load || has_new)
-                        {
-                            app.scroll_to_bottom_pending = true;
-                        }
+                        let is_selected = app.selected_id.as_deref() == Some(id.as_str());
+                        let new_len = list.len();
                         app.ensure_media_for_messages(&list, cx);
                         app.messages.insert(id, list);
+                        if is_selected {
+                            app.scroller.update(cx, |s, cx| {
+                                if s.item_count() != new_len || scroll_on_load {
+                                    let follow = scroll_on_load || has_new || s.is_following_tail();
+                                    s.reset(new_len, cx);
+                                    if follow {
+                                        s.scroll_to_end(cx);
+                                    }
+                                } else {
+                                    s.remeasure(cx);
+                                }
+                            });
+                        }
                     }
                     cx.notify();
                 });
@@ -426,8 +440,15 @@ impl MessagesApp {
                             self.selected_id.as_deref() == Some(msg.conversation_id.as_str());
                         list.insert(0, msg);
                         list.sort_by_key(|m| std::cmp::Reverse(m.timestamp_ms));
+                        let new_len = list.len();
                         if is_active {
-                            self.scroll_to_bottom_pending = true;
+                            self.scroller.update(cx, |s, cx| {
+                                let follow = s.is_following_tail();
+                                s.reset(new_len, cx);
+                                if follow {
+                                    s.scroll_to_end(cx);
+                                }
+                            });
                         }
                     }
                     cx.notify();
@@ -639,13 +660,6 @@ fn image_format_from_mime(mime: &str) -> Option<ImageFormat> {
 
 impl Render for MessagesApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.scroll_to_bottom_pending {
-            self.scroll_to_bottom_pending = false;
-            let handle = self.scroll_handle.clone();
-            window.on_next_frame(move |_, _| {
-                handle.scroll_to_bottom();
-            });
-        }
         let desired_ph = match self.active_conversation() {
             Some(c) if c.is_rcs => "RCS message",
             Some(_) => "Text message",
