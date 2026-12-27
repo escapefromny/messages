@@ -144,13 +144,6 @@ impl MessagesApp {
         self.composer.read(cx).text().trim().is_empty()
     }
 
-    pub(crate) fn refresh_all(&mut self, cx: &mut Context<Self>) {
-        self.loading = true;
-        self.error_banner = None;
-        cx.notify();
-        self.spawn_refresh(cx);
-    }
-
     fn spawn_refresh(&self, cx: &mut Context<Self>) {
         let client = self.client.clone();
         let (tx, rx) = async_channel::bounded(1);

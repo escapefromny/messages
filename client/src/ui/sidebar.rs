@@ -71,19 +71,6 @@ pub fn render_sidebar(
                                 .text_color(p.headerbar_fg)
                                 .child("Messages"),
                         ),
-                )
-                .child(
-                    div()
-                        .id("refresh-btn")
-                        .px(px(8.0))
-                        .py(px(4.0))
-                        .rounded(px(6.0))
-                        .text_size(px(12.0))
-                        .text_color(p.muted_fg)
-                        .hover(|s| s.bg(p.card_hover).text_color(p.window_fg))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| this.refresh_all(cx)))
-                        .child("Refresh"),
                 ),
         )
         .child(
