@@ -8,6 +8,7 @@ mod theme_sync;
 mod title_bar;
 mod ui;
 mod window_frame;
+mod window_state;
 
 use gpui::{
     App, AppContext, Bounds, TitlebarOptions, WindowBackgroundAppearance, WindowBounds,
@@ -17,9 +18,11 @@ use gpui::{
 use crate::config::Config;
 use crate::ui::MessagesApp;
 use crate::window_frame::WindowFrame;
+use crate::window_state::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, UiState};
 
 fn main() {
     let cfg = Config::load();
+    let ui_state = UiState::load();
     gpui_platform::application().run(move |cx: &mut App| {
         gpui_component::init(cx);
         let init_palette = adwaita::read_appearance().palette;
@@ -32,9 +35,12 @@ fn main() {
         })
         .detach();
 
-        let surface = WindowFrame::surface_for(size(px(1080.0), px(720.0)));
+        let surface = WindowFrame::surface_for(size(
+            px(ui_state.window_width),
+            px(ui_state.window_height),
+        ));
         let bounds = Bounds::centered(None, surface, cx);
-        let min_surface = WindowFrame::surface_for(size(px(760.0), px(480.0)));
+        let min_surface = WindowFrame::surface_for(size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT)));
         let daemon_url = cfg.daemon_url.clone();
         let opening = cx.open_window(
             WindowOptions {
@@ -51,7 +57,7 @@ fn main() {
                 app_id: Some("org.escapefromny.Messages".to_owned()),
                 ..WindowOptions::default()
             },
-            move |window, cx| cx.new(|cx| MessagesApp::new(daemon_url, window, cx)),
+            move |window, cx| cx.new(|cx| MessagesApp::new(daemon_url, ui_state, window, cx)),
         );
 
         cx.spawn(async move |cx| {

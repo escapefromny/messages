@@ -34,7 +34,8 @@ pub fn render_sidebar(
     }
 
     div()
-        .w(px(300.0))
+        .w(px(app.sidebar_width))
+        .flex_shrink_0()
         .h_full()
         .flex()
         .flex_col()

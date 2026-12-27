@@ -16,14 +16,15 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     AppContext, ClipboardItem, Context, Entity, FocusHandle, Focusable, Image,
-    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render, ScrollHandle, Styled,
-    Window, div, prelude::FluentBuilder, px,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent, ParentElement,
+    Render, ScrollHandle, Styled, Window, div, prelude::FluentBuilder, px,
 };
 use gpui_component::input::{InputEvent, TextareaState};
 
 use crate::adwaita::{Appearance, read_appearance, watch_appearance};
 use crate::api::{Conversation, Health, LinkPreview, Message};
 use crate::http::{DaemonClient, spawn_event_stream};
+use crate::window_state::{UiState, clamp_sidebar_width};
 
 pub(crate) const SKELETON_DELAY: Duration = Duration::from_millis(150);
 
@@ -59,6 +60,10 @@ pub struct MessagesApp {
     pub(crate) scroll_handle: ScrollHandle,
     pub(crate) scroll_to_bottom_pending: bool,
     pub(crate) thread_loading_since: Option<(String, Instant)>,
+    pub(crate) sidebar_width: f32,
+    dragging_sidebar: bool,
+    window_size: (f32, f32),
+    state_dirty: bool,
     last_placeholder: &'static str,
     pub(crate) fast_poll_until: Option<Instant>,
     pub(crate) last_poll_at: Instant,
@@ -72,7 +77,12 @@ impl Focusable for MessagesApp {
 }
 
 impl MessagesApp {
-    pub fn new(daemon_url: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        daemon_url: String,
+        ui_state: UiState,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
         let appearance = read_appearance();
@@ -111,6 +121,10 @@ impl MessagesApp {
             scroll_handle: ScrollHandle::new(),
             scroll_to_bottom_pending: false,
             thread_loading_since: None,
+            sidebar_width: ui_state.sidebar_width,
+            dragging_sidebar: false,
+            window_size: (ui_state.window_width, ui_state.window_height),
+            state_dirty: false,
             last_placeholder: "Message...",
             fast_poll_until: None,
             last_poll_at: Instant::now(),
@@ -177,6 +191,10 @@ impl MessagesApp {
                                 app.spawn_fetch_messages(id, false, cx);
                             }
                         }
+                        if app.state_dirty {
+                            app.state_dirty = false;
+                            app.save_ui_state();
+                        }
                     })
                     .is_err()
                 {
@@ -211,6 +229,15 @@ impl MessagesApp {
         let max_y = self.scroll_handle.max_offset().y;
         let offset_y = self.scroll_handle.offset().y;
         max_y <= px(0.0) || max_y + offset_y <= px(80.0)
+    }
+
+    fn save_ui_state(&self) {
+        UiState {
+            sidebar_width: self.sidebar_width,
+            window_width: self.window_size.0,
+            window_height: self.window_size.1,
+        }
+        .save();
     }
 
     pub(crate) fn show_thread_skeleton(&self, conv_id: &str) -> bool {
@@ -278,10 +305,52 @@ impl Render for MessagesApp {
         let font = self.appearance.font_family.clone();
         let frame = crate::window_frame::WindowFrame::of(window);
         let corners = frame.inner_corners();
+        let inner = frame.inner_size(window.viewport_size());
+        let (win_w, win_h) = (f32::from(inner.width).round(), f32::from(inner.height).round());
+        let left_margin = f32::from(frame.margins().left);
+        if left_margin > 0.0
+            && win_w > 0.0
+            && win_h > 0.0
+            && (win_w != self.window_size.0 || win_h != self.window_size.1)
+        {
+            self.window_size = (win_w, win_h);
+            self.state_dirty = true;
+        }
+        let sidebar_width = self.sidebar_width;
 
         let shell = div()
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_shell_key_down))
+            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                if !this.dragging_sidebar {
+                    return;
+                }
+                let next = clamp_sidebar_width(f32::from(event.position.x) - left_margin);
+                if (next - this.sidebar_width).abs() >= 1.0 {
+                    this.sidebar_width = next;
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if this.dragging_sidebar {
+                        this.dragging_sidebar = false;
+                        this.save_ui_state();
+                        cx.notify();
+                    }
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if this.dragging_sidebar {
+                        this.dragging_sidebar = false;
+                        this.save_ui_state();
+                        cx.notify();
+                    }
+                }),
+            )
             .relative()
             .size_full()
             .flex()
@@ -295,6 +364,23 @@ impl Render for MessagesApp {
             .font_family(font)
             .child(sidebar::render_sidebar(self, corners, window, cx))
             .child(thread::render_thread(self, corners, cx))
+            .child(
+                div()
+                    .id("sidebar-resize-handle")
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(sidebar_width - 3.0))
+                    .w(px(6.0))
+                    .cursor_col_resize()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.dragging_sidebar = true;
+                            cx.notify();
+                        }),
+                    ),
+            )
             .when_some(context_menu::render_context_menu(self, cx), |el, menu| {
                 el.child(menu)
             });
