@@ -159,6 +159,8 @@ pub fn render_composer(
                                 .flex()
                                 .items_center()
                                 .justify_center()
+                                .line_height(px(16.0))
+                                .pb(px(2.0))
                                 .text_size(px(16.0))
                                 .text_color(if is_empty { p.muted_fg } else { p.accent_bg })
                                 .cursor_pointer()
