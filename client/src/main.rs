@@ -4,15 +4,18 @@ mod adwaita;
 mod api;
 mod config;
 mod http;
+mod title_bar;
 mod ui;
+mod window_frame;
 
 use gpui::{
-    App, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions, px,
-    size,
+    App, AppContext, Bounds, TitlebarOptions, WindowBackgroundAppearance, WindowBounds,
+    WindowDecorations, WindowOptions, px, size,
 };
 
 use crate::config::Config;
 use crate::ui::MessagesApp;
+use crate::window_frame::WindowFrame;
 
 fn main() {
     let cfg = Config::load();
@@ -24,19 +27,24 @@ fn main() {
         })
         .detach();
 
-        let bounds = Bounds::centered(None, size(px(1080.0), px(720.0)), cx);
+        let surface = WindowFrame::surface_for(size(px(1080.0), px(720.0)));
+        let bounds = Bounds::centered(None, surface, cx);
+        let min_surface = WindowFrame::surface_for(size(px(760.0), px(480.0)));
         let daemon_url = cfg.daemon_url.clone();
         let opening = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(760.0), px(480.0))),
+                window_min_size: Some(min_surface),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Messages".into()),
-                    ..Default::default()
+                    appears_transparent: true,
+                    traffic_light_position: Some(title_bar::system_button_position()),
                 }),
+                app_owns_titlebar_drag: true,
                 window_decorations: Some(WindowDecorations::Client),
+                window_background: WindowBackgroundAppearance::Transparent,
                 app_id: Some("org.escapefromny.Messages".to_owned()),
-                ..Default::default()
+                ..WindowOptions::default()
             },
             move |window, cx| cx.new(|cx| MessagesApp::new(daemon_url, window, cx)),
         );

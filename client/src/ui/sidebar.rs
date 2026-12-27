@@ -1,16 +1,31 @@
 //! Left sidebar rendering the conversation list.
 
 use gpui::{
-    Context, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
+    Context, Corners, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement,
+    Pixels, SharedString, StatefulInteractiveElement, Styled, Window, div,
+    prelude::FluentBuilder, px,
 };
 
 use crate::api::Conversation;
+use crate::title_bar;
 use crate::ui::MessagesApp;
 use crate::ui::format::{avatar_fg, format_time_ms, initials, parse_hex_color};
 
-pub fn render_sidebar(app: &MessagesApp, cx: &mut Context<MessagesApp>) -> impl IntoElement {
+pub fn render_sidebar(
+    app: &MessagesApp,
+    corners: Corners<Pixels>,
+    window: &Window,
+    cx: &mut Context<MessagesApp>,
+) -> impl IntoElement {
     let p = &app.appearance.palette;
+    let buttons = title_bar::left_buttons(window);
+    let lights = title_bar::traffic_lights(
+        &buttons,
+        window.is_window_active(),
+        title_bar::mouse_is_inside(window),
+        p.muted_fg,
+        |window, _| window.remove_window(),
+    );
     let mut rows = Vec::with_capacity(app.conversations.len());
     for conv in &app.conversations {
         rows.push(render_row(app, conv, cx));
@@ -21,24 +36,41 @@ pub fn render_sidebar(app: &MessagesApp, cx: &mut Context<MessagesApp>) -> impl 
         .h_full()
         .flex()
         .flex_col()
+        .rounded_tl(corners.top_left)
+        .rounded_bl(corners.bottom_left)
         .bg(p.sidebar_bg)
         .border_r_1()
         .border_color(p.sidebar_border)
         .child(
             div()
-                .h(px(46.0))
+                .h(title_bar::HEIGHT)
                 .px(px(14.0))
                 .flex()
                 .items_center()
                 .justify_between()
+                .rounded_tl(corners.top_left)
                 .border_b_1()
                 .border_color(p.headerbar_border)
+                .on_mouse_down(MouseButton::Left, |event: &MouseDownEvent, window, _| {
+                    if event.click_count == 2 {
+                        title_bar::double_click(window);
+                    } else {
+                        window.start_window_move();
+                    }
+                })
                 .child(
                     div()
-                        .text_size(px(14.0))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(p.headerbar_fg)
-                        .child("Messages"),
+                        .flex()
+                        .items_center()
+                        .gap(px(12.0))
+                        .children(lights)
+                        .child(
+                            div()
+                                .text_size(px(14.0))
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(p.headerbar_fg)
+                                .child("Messages"),
+                        ),
                 )
                 .child(
                     div()

@@ -1,15 +1,20 @@
 //! Right pane: thread header, status banner, message bubbles, and composer.
 
 use gpui::{
-    Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
-    div, prelude::FluentBuilder, px,
+    Context, Corners, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement,
+    Pixels, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
 
 use crate::api::{Conversation, Message};
+use crate::title_bar;
 use crate::ui::MessagesApp;
 use crate::ui::format::format_time_ms;
 
-pub fn render_thread(app: &MessagesApp, cx: &mut Context<MessagesApp>) -> impl IntoElement {
+pub fn render_thread(
+    app: &MessagesApp,
+    corners: Corners<Pixels>,
+    cx: &mut Context<MessagesApp>,
+) -> impl IntoElement {
     let p = &app.appearance.palette;
     let active = app.active_conversation();
 
@@ -19,14 +24,20 @@ pub fn render_thread(app: &MessagesApp, cx: &mut Context<MessagesApp>) -> impl I
         .h_full()
         .flex()
         .flex_col()
+        .rounded_tr(corners.top_right)
+        .rounded_br(corners.bottom_right)
         .bg(p.view_bg)
-        .child(render_header(app, active))
+        .child(render_header(app, active, corners))
         .when_some(render_status_banner(app, cx), |el, banner| el.child(banner))
         .child(render_messages(app, active))
-        .when(active.is_some(), |el| el.child(render_composer(app, cx)))
+        .when(active.is_some(), |el| el.child(render_composer(app, corners, cx)))
 }
 
-fn render_header(app: &MessagesApp, active: Option<&Conversation>) -> impl IntoElement {
+fn render_header(
+    app: &MessagesApp,
+    active: Option<&Conversation>,
+    corners: Corners<Pixels>,
+) -> impl IntoElement {
     let p = &app.appearance.palette;
     let title = active
         .map(|c| c.display_name().to_owned())
@@ -34,14 +45,22 @@ fn render_header(app: &MessagesApp, active: Option<&Conversation>) -> impl IntoE
     let badge = active.map(|c| if c.is_rcs { "RCS" } else { "SMS" });
 
     div()
-        .h(px(46.0))
+        .h(title_bar::HEIGHT)
         .px(px(16.0))
         .flex()
         .items_center()
         .justify_between()
+        .rounded_tr(corners.top_right)
         .bg(p.headerbar_bg)
         .border_b_1()
         .border_color(p.headerbar_border)
+        .on_mouse_down(MouseButton::Left, |event: &MouseDownEvent, window, _| {
+            if event.click_count == 2 {
+                title_bar::double_click(window);
+            } else {
+                window.start_window_move();
+            }
+        })
         .child(
             div()
                 .flex()
@@ -265,7 +284,11 @@ fn render_bubble(app: &MessagesApp, msg: &Message, is_group: bool) -> impl IntoE
         )
 }
 
-fn render_composer(app: &MessagesApp, cx: &mut Context<MessagesApp>) -> impl IntoElement {
+fn render_composer(
+    app: &MessagesApp,
+    corners: Corners<Pixels>,
+    cx: &mut Context<MessagesApp>,
+) -> impl IntoElement {
     let p = &app.appearance.palette;
     let draft = app.current_draft().to_owned();
     let is_empty = draft.trim().is_empty();
@@ -273,6 +296,7 @@ fn render_composer(app: &MessagesApp, cx: &mut Context<MessagesApp>) -> impl Int
     div()
         .px(px(16.0))
         .py(px(12.0))
+        .rounded_br(corners.bottom_right)
         .border_t_1()
         .border_color(p.headerbar_border)
         .bg(p.headerbar_bg)

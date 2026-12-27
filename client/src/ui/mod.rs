@@ -319,20 +319,28 @@ impl MessagesApp {
 }
 
 impl Render for MessagesApp {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = &self.appearance.palette;
         let font = self.appearance.font_family.clone();
+        let frame = crate::window_frame::WindowFrame::of(window);
+        let corners = frame.inner_corners();
 
-        div()
-            .id("messages-root")
+        let shell = div()
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_key_down))
             .size_full()
             .flex()
             .bg(p.window_bg)
+            .rounded_tl(corners.top_left)
+            .rounded_tr(corners.top_right)
+            .rounded_bl(corners.bottom_left)
+            .rounded_br(corners.bottom_right)
+            .overflow_hidden()
             .text_color(p.window_fg)
             .font_family(font)
-            .child(sidebar::render_sidebar(self, cx))
-            .child(thread::render_thread(self, cx))
+            .child(sidebar::render_sidebar(self, corners, window, cx))
+            .child(thread::render_thread(self, corners, cx));
+
+        frame.wrap(shell, p.card_border, window)
     }
 }
