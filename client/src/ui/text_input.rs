@@ -76,6 +76,11 @@ impl TextInput {
         cx.notify();
     }
 
+    pub fn set_placeholder(&mut self, placeholder: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.placeholder = placeholder.into();
+        cx.notify();
+    }
+
     pub(super) fn change(&mut self, f: impl FnOnce(&mut EditText), cx: &mut Context<Self>) {
         let before = self.edit.as_str().to_owned();
         f(&mut self.edit);
@@ -115,7 +120,11 @@ impl TextInput {
 
         match event.keystroke.key.as_str() {
             "enter" => {
-                cx.emit(TextInputEvent::Submit);
+                if ctrl || shift {
+                    self.change(|e| e.replace(e.selected(), "\n"), cx);
+                } else {
+                    cx.emit(TextInputEvent::Submit);
+                }
                 cx.stop_propagation();
             }
             "left" => {
@@ -202,28 +211,14 @@ impl TextInput {
 }
 
 impl Render for TextInput {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let focused = self.focus_handle.is_focused(window);
-        let border = if focused {
-            self.palette.accent_bg
-        } else {
-            self.palette.input_border
-        };
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id(self.id.clone())
             .key_context("TextInput")
             .track_focus(&self.focus_handle)
-            .flex()
-            .items_center()
-            .flex_1()
+            .w_full()
             .min_w_0()
-            .h(px(30.0))
-            .px(px(9.0))
-            .rounded(px(6.0))
-            .bg(self.palette.input_bg)
-            .border_1()
-            .border_color(border)
-            .text_size(px(12.5))
+            .text_size(px(13.5))
             .cursor_text()
             .on_key_down(cx.listener(Self::key_down))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))

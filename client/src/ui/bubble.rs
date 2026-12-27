@@ -2,8 +2,7 @@
 
 use gpui::{
     Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ObjectFit,
-    ParentElement, SharedString, StatefulInteractiveElement, Styled, StyledImage, div, img,
-    prelude::FluentBuilder, px,
+    ParentElement, SharedString, Styled, StyledImage, div, img, prelude::FluentBuilder, px,
 };
 
 use crate::api::Message;

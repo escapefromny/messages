@@ -1,4 +1,4 @@
-//! GPUI `Element` rendering for [`TextInput`]: line shaping, selection, cursor, and IME binding.
+//! GPUI `Element` rendering for multi-line [`TextInput`]: line shaping, selection, cursor, and IME binding.
 
 use gpui::{
     App, Bounds, ContentMask, Element, ElementId, ElementInputHandler, Entity, GlobalElementId,
@@ -8,18 +8,24 @@ use gpui::{
 
 use super::text_input::TextInput;
 
-const FIELD_HEIGHT: Pixels = px(20.0);
+pub const LINE_HEIGHT: Pixels = px(20.0);
 const CURSOR_WIDTH: Pixels = px(1.5);
 
 pub struct TextInputElement {
     pub input: Entity<TextInput>,
 }
 
+struct PreparedLine {
+    shaped: ShapedLine,
+    start: usize,
+    end: usize,
+}
+
 pub struct PreparedInput {
-    line: ShapedLine,
-    selection: Option<PaintQuad>,
+    lines: Vec<PreparedLine>,
+    selections: Vec<PaintQuad>,
     cursor: Option<PaintQuad>,
-    scrolled: Pixels,
+    first_line: Option<ShapedLine>,
 }
 
 impl Element for TextInputElement {
@@ -41,9 +47,10 @@ impl Element for TextInputElement {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
+        let count = self.input.read(cx).text().split('\n').count().max(1);
         let mut style = Style::default();
         style.size.width = relative(1.0).into();
-        style.size.height = FIELD_HEIGHT.into();
+        style.size.height = (LINE_HEIGHT * count as f32).into();
         (window.request_layout(style, [], cx), ())
     }
 
@@ -58,74 +65,113 @@ impl Element for TextInputElement {
     ) -> PreparedInput {
         let input = self.input.read(cx);
         let palette = input.palette;
-        let empty = input.text().is_empty();
-        let (text, color): (SharedString, Hsla) = if empty {
-            (input.placeholder.clone(), palette.muted_fg)
-        } else {
-            (input.text().to_owned().into(), palette.window_fg)
-        };
+        let full = input.text();
+        let empty = full.is_empty();
         let style = window.text_style();
-        let run = |len: usize, composing: bool| TextRun {
-            len,
-            font: style.font(),
-            color,
-            background_color: None,
-            underline: composing.then_some(UnderlineStyle {
-                thickness: px(1.0),
-                color: Some(color),
-                wavy: false,
-            }),
-            strikethrough: None,
-        };
-        let composing = input.composing.clone().unwrap_or_default();
-        let runs: Vec<_> = [
-            run(composing.start, false),
-            run(composing.len(), true),
-            run(text.len().saturating_sub(composing.end), false),
-        ]
-        .into_iter()
-        .filter(|r| r.len > 0)
-        .collect();
+        let font = style.font();
         let font_size = style.font_size.to_pixels(window.rem_size());
-        let line = window
-            .text_system()
-            .shape_line(text, font_size, &runs, None);
-
-        let x = |idx: usize| {
-            if empty {
-                px(0.0)
-            } else {
-                line.x_for_index(idx)
-            }
-        };
-        let cursor_x = x(input.edit.cursor());
-        let furthest = (x(input.text().len()) + CURSOR_WIDTH - bounds.size.width).max(px(0.0));
-        let scrolled = input
-            .scrolled
-            .min(cursor_x)
-            .max(cursor_x + CURSOR_WIDTH - bounds.size.width)
-            .clamp(px(0.0), furthest);
-
         let focused = input.focus_handle.is_focused(window);
         let selected = input.edit.selected();
-        let left = bounds.left() - scrolled;
-        let selection = (focused && !selected.is_empty()).then(|| {
-            let area = Bounds::from_corners(
-                point(left + x(selected.start), bounds.top()),
-                point(left + x(selected.end), bounds.bottom()),
-            );
-            fill(area, palette.accent_bg.opacity(0.35))
-        });
-        let cursor = (focused && selected.is_empty()).then(|| {
-            let origin = point(left + cursor_x, bounds.top() + px(2.0));
-            let area = Bounds::new(origin, size(CURSOR_WIDTH, bounds.size.height - px(4.0)));
-            fill(area, palette.accent_bg)
-        });
+        let cursor_idx = input.edit.cursor();
+        let composing = input.composing.clone().unwrap_or_default();
+
+        let make_runs = |len: usize, line_start: usize, color: Hsla| -> Vec<TextRun> {
+            let line_end = line_start + len;
+            let comp_start = composing.start.clamp(line_start, line_end) - line_start;
+            let comp_end = composing.end.clamp(line_start, line_end) - line_start;
+            let run = |rlen: usize, is_comp: bool| TextRun {
+                len: rlen,
+                font: font.clone(),
+                color,
+                background_color: None,
+                underline: is_comp.then_some(UnderlineStyle {
+                    thickness: px(1.0),
+                    color: Some(color),
+                    wavy: false,
+                }),
+                strikethrough: None,
+            };
+            [
+                run(comp_start, false),
+                run(comp_end.saturating_sub(comp_start), true),
+                run(len.saturating_sub(comp_end), false),
+            ]
+            .into_iter()
+            .filter(|r| r.len > 0)
+            .collect()
+        };
+
+        let mut lines = Vec::new();
+        let mut selections = Vec::new();
+        let mut cursor = None;
+
+        if empty {
+            let text: SharedString = input.placeholder.clone();
+            let runs = make_runs(text.len(), 0, palette.muted_fg);
+            let shaped = window
+                .text_system()
+                .shape_line(text, font_size, &runs, None);
+            if focused {
+                let area = Bounds::new(
+                    point(bounds.left(), bounds.top() + px(2.0)),
+                    size(CURSOR_WIDTH, LINE_HEIGHT - px(4.0)),
+                );
+                cursor = Some(fill(area, palette.accent_bg));
+            }
+            lines.push(PreparedLine {
+                shaped: shaped.clone(),
+                start: 0,
+                end: 0,
+            });
+            return PreparedInput {
+                lines,
+                selections,
+                cursor,
+                first_line: Some(shaped),
+            };
+        }
+
+        let mut offset = 0usize;
+        for (row, seg) in full.split('\n').enumerate() {
+            let start = offset;
+            let end = start + seg.len();
+            offset = end + 1;
+            let text: SharedString = seg.to_owned().into();
+            let runs = make_runs(text.len(), start, palette.window_fg);
+            let shaped = window
+                .text_system()
+                .shape_line(text, font_size, &runs, None);
+            let top = bounds.top() + LINE_HEIGHT * row as f32;
+
+            if focused && !selected.is_empty() && selected.start <= end && selected.end >= start {
+                let sel_s = selected.start.clamp(start, end) - start;
+                let sel_e = selected.end.clamp(start, end) - start;
+                if sel_e > sel_s {
+                    let area = Bounds::from_corners(
+                        point(bounds.left() + shaped.x_for_index(sel_s), top),
+                        point(bounds.left() + shaped.x_for_index(sel_e), top + LINE_HEIGHT),
+                    );
+                    selections.push(fill(area, palette.accent_bg.opacity(0.35)));
+                }
+            }
+            if focused && selected.is_empty() && cursor_idx >= start && cursor_idx <= end {
+                let cx_pos = shaped.x_for_index(cursor_idx - start);
+                let area = Bounds::new(
+                    point(bounds.left() + cx_pos, top + px(2.0)),
+                    size(CURSOR_WIDTH, LINE_HEIGHT - px(4.0)),
+                );
+                cursor = Some(fill(area, palette.accent_bg));
+            }
+
+            lines.push(PreparedLine { shaped, start, end });
+        }
+
+        let first_line = lines.first().map(|l| l.shaped.clone());
         PreparedInput {
-            line,
-            selection,
+            lines,
+            selections,
             cursor,
-            scrolled,
+            first_line,
         }
     }
 
@@ -144,25 +190,22 @@ impl Element for TextInputElement {
         window.handle_input(&focus_handle, handler, cx);
 
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            if let Some(selection) = prepared.selection.take() {
-                window.paint_quad(selection);
+            for sel in prepared.selections.drain(..) {
+                window.paint_quad(sel);
             }
-            let origin = point(bounds.left() - prepared.scrolled, bounds.top());
-            let _ = prepared.line.paint(
-                origin,
-                bounds.size.height,
-                TextAlign::Left,
-                None,
-                window,
-                cx,
-            );
+            for (row, line) in prepared.lines.iter().enumerate() {
+                let origin = point(bounds.left(), bounds.top() + LINE_HEIGHT * row as f32);
+                let _ = line
+                    .shaped
+                    .paint(origin, LINE_HEIGHT, TextAlign::Left, None, window, cx);
+            }
             if let Some(cursor) = prepared.cursor.take() {
                 window.paint_quad(cursor);
             }
         });
         self.input.update(cx, |input, _| {
-            input.scrolled = prepared.scrolled;
-            input.drawn = Some((prepared.line.clone(), bounds));
+            input.scrolled = px(0.0);
+            input.drawn = prepared.first_line.take().map(|l| (l, bounds));
         });
     }
 }

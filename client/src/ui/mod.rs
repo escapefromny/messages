@@ -217,6 +217,13 @@ impl MessagesApp {
 
     pub(crate) fn select_conversation(&mut self, conv_id: String, cx: &mut Context<Self>) {
         self.selected_id = Some(conv_id.clone());
+        let is_rcs = self
+            .conversations
+            .iter()
+            .find(|c| c.id == conv_id)
+            .is_some_and(|c| c.is_rcs);
+        let ph = if is_rcs { "RCS message" } else { "Text message" };
+        self.composer.update(cx, |input, cx| input.set_placeholder(ph, cx));
         self.selected_message_id = None;
         self.context_menu = None;
         self.replying_to = None;
