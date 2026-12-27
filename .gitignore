@@ -1,0 +1,27 @@
+# Rust
+/target/
+
+# Go
+/daemon/bin/
+*.test
+*.out
+
+# Local runtime state
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+cookies*.json
+session*.json
+media-cache/
+
+# Environment / secrets
+.env
+.env.*
+
+# Editor / OS
+.DS_Store
+*.swp
+*~
