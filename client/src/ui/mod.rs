@@ -9,17 +9,25 @@ mod text_input_ime;
 mod thread;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    ParentElement, Render, ScrollHandle, Styled, Window, div,
+    AppContext, Context, Entity, FocusHandle, Focusable, Image, ImageFormat, InteractiveElement,
+    IntoElement, ParentElement, Render, ScrollHandle, Styled, Window, div,
 };
 
 use crate::adwaita::{Appearance, read_appearance, watch_appearance};
 use crate::api::{Conversation, DaemonEvent, Health, Message};
 use crate::http::{DaemonClient, spawn_event_stream};
 use text_input::{TextInput, TextInputEvent};
+
+#[derive(Clone)]
+pub(crate) enum MediaState {
+    Loading,
+    Ready(Arc<Image>),
+    Failed,
+}
 
 pub struct MessagesApp {
     pub(crate) appearance: Appearance,
@@ -28,6 +36,7 @@ pub struct MessagesApp {
     pub(crate) conversations: Vec<Conversation>,
     pub(crate) selected_id: Option<String>,
     pub(crate) messages: HashMap<String, Vec<Message>>,
+    pub(crate) media: HashMap<String, MediaState>,
     pub(crate) composer: Entity<TextInput>,
     pub(crate) loading: bool,
     pub(crate) error_banner: Option<String>,
@@ -64,6 +73,7 @@ impl MessagesApp {
             conversations: Vec::new(),
             selected_id: None,
             messages: HashMap::new(),
+            media: HashMap::new(),
             composer,
             loading: true,
             error_banner: None,
@@ -238,6 +248,7 @@ impl MessagesApp {
                         {
                             app.scroll_to_bottom_pending = true;
                         }
+                        app.ensure_media_for_messages(&list, cx);
                         app.messages.insert(id, list);
                     }
                     cx.notify();
@@ -245,6 +256,53 @@ impl MessagesApp {
             }
         })
         .detach();
+    }
+
+    fn ensure_media_for_messages(&mut self, list: &[Message], cx: &mut Context<Self>) {
+        for msg in list {
+            for att in &msg.attachments {
+                if !att.mime_type.starts_with("image/") || att.url.is_empty() {
+                    continue;
+                }
+                if self.media.contains_key(&att.url) {
+                    continue;
+                }
+                let url = att.url.clone();
+                let fallback_mime = att.mime_type.clone();
+                self.media.insert(url.clone(), MediaState::Loading);
+
+                let client = self.client.clone();
+                let (tx, rx) = async_channel::bounded(1);
+                let req_url = url.clone();
+                std::thread::spawn(move || {
+                    let res = client.fetch_media(&req_url);
+                    let _ = tx.send_blocking((req_url, res));
+                });
+                cx.spawn(async move |this, cx| {
+                    if let Ok((key, res)) = rx.recv().await {
+                        let state = match res {
+                            Ok((ct, bytes)) => {
+                                let mime = if ct.is_empty() {
+                                    fallback_mime.as_str()
+                                } else {
+                                    ct.as_str()
+                                };
+                                match image_format_from_mime(mime) {
+                                    Some(fmt) => MediaState::Ready(Arc::new(Image::from_bytes(fmt, bytes))),
+                                    None => MediaState::Failed,
+                                }
+                            }
+                            Err(_) => MediaState::Failed,
+                        };
+                        let _ = this.update(cx, |app, cx| {
+                            app.media.insert(key, state);
+                            cx.notify();
+                        });
+                    }
+                })
+                .detach();
+            }
+        }
     }
 
     pub(crate) fn takeover(&mut self, cx: &mut Context<Self>) {
@@ -355,6 +413,20 @@ impl MessagesApp {
             }
             _ => {}
         }
+    }
+}
+
+fn image_format_from_mime(mime: &str) -> Option<ImageFormat> {
+    match mime.to_ascii_lowercase().as_str() {
+        "image/png" => Some(ImageFormat::Png),
+        "image/jpeg" | "image/jpg" => Some(ImageFormat::Jpeg),
+        "image/webp" => Some(ImageFormat::Webp),
+        "image/gif" => Some(ImageFormat::Gif),
+        "image/svg+xml" => Some(ImageFormat::Svg),
+        "image/bmp" => Some(ImageFormat::Bmp),
+        "image/tiff" => Some(ImageFormat::Tiff),
+        "image/x-icon" | "image/vnd.microsoft.icon" => Some(ImageFormat::Ico),
+        _ => None,
     }
 }
 

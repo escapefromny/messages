@@ -1,14 +1,15 @@
 //! Right pane: thread header, status banner, message bubbles, and composer.
 
 use gpui::{
-    Context, Corners, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement,
-    Pixels, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
+    Context, Corners, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ObjectFit,
+    ParentElement, Pixels, StatefulInteractiveElement, Styled, StyledImage, div, img,
+    prelude::FluentBuilder, px,
 };
 
 use crate::api::{Conversation, Message};
 use crate::title_bar;
-use crate::ui::MessagesApp;
 use crate::ui::format::format_time_ms;
+use crate::ui::{MediaState, MessagesApp};
 
 pub fn render_thread(
     app: &MessagesApp,
@@ -240,6 +241,26 @@ fn render_bubble(app: &MessagesApp, msg: &Message, is_group: bool) -> impl IntoE
                 .gap(px(4.0))
                 .when(!msg.text.is_empty(), |el| el.child(msg.text.clone()))
                 .children(msg.attachments.iter().map(|att| {
+                    if att.mime_type.starts_with("image/") {
+                        match app.media.get(&att.url) {
+                            Some(MediaState::Ready(image)) => {
+                                return img(image.clone())
+                                    .max_w(px(360.0))
+                                    .max_h(px(320.0))
+                                    .rounded(px(8.0))
+                                    .object_fit(ObjectFit::Contain)
+                                    .into_any_element();
+                            }
+                            Some(MediaState::Loading) => {
+                                return div()
+                                    .text_size(px(12.0))
+                                    .opacity(0.85)
+                                    .child("Loading image...")
+                                    .into_any_element();
+                            }
+                            _ => {}
+                        }
+                    }
                     let label = if att.file_name.is_empty() {
                         format!("[{}]", att.mime_type)
                     } else {
@@ -249,6 +270,7 @@ fn render_bubble(app: &MessagesApp, msg: &Message, is_group: bool) -> impl IntoE
                         .text_size(px(12.0))
                         .opacity(0.9)
                         .child(label)
+                        .into_any_element()
                 })),
         )
         .when(!msg.reactions.is_empty(), |el| {

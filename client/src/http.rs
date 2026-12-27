@@ -110,6 +110,32 @@ impl DaemonClient {
             .context("POST /v1/conversations/:id/read")?;
         Ok(())
     }
+
+    pub fn fetch_media(&self, relative_url: &str) -> anyhow::Result<(String, Vec<u8>)> {
+        let url = if relative_url.starts_with('/') {
+            format!("{}{relative_url}", self.base_url)
+        } else {
+            format!("{}/{relative_url}", self.base_url)
+        };
+        let mut resp = self.agent.get(&url).call().context("GET media")?;
+        let content_type = resp
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_owned();
+        let bytes = resp
+            .body_mut()
+            .with_config()
+            .limit(25 * 1024 * 1024)
+            .read_to_vec()
+            .context("read media body")?;
+        Ok((content_type, bytes))
+    }
 }
 
 /// Spawns a background thread reading SSE events from `/v1/events?since=<seq>`.
