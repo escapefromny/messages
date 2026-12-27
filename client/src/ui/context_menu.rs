@@ -92,6 +92,22 @@ pub fn render_context_menu(app: &MessagesApp, cx: &mut Context<MessagesApp>) -> 
                             .border_color(p.row_separator)
                             .children(reaction_items),
                     )
+                    .child({
+                        let reply_msg = msg.clone();
+                        div()
+                            .id("ctx-reply")
+                            .px(px(10.0))
+                            .py(px(6.0))
+                            .rounded(px(6.0))
+                            .text_size(px(13.0))
+                            .text_color(p.window_fg)
+                            .cursor_pointer()
+                            .hover(|s| s.bg(p.accent_bg).text_color(p.accent_fg))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.start_reply(reply_msg.clone(), window, cx);
+                            }))
+                            .child("Reply...")
+                    })
                     .when(has_text, |el| {
                         let text = copy_text.clone();
                         el.child(
@@ -131,6 +147,23 @@ pub fn render_context_menu(app: &MessagesApp, cx: &mut Context<MessagesApp>) -> 
                                 }))
                                 .child("Open Image"),
                         )
+                    })
+                    .child(div().my(px(2.0)).h(px(1.0)).bg(p.row_separator))
+                    .child({
+                        let del_id = msg_id.clone();
+                        div()
+                            .id("ctx-delete")
+                            .px(px(10.0))
+                            .py(px(6.0))
+                            .rounded(px(6.0))
+                            .text_size(px(13.0))
+                            .text_color(p.destructive_bg)
+                            .cursor_pointer()
+                            .hover(|s| s.bg(p.destructive_bg).text_color(p.destructive_fg))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.delete_message(del_id.clone(), cx);
+                            }))
+                            .child("Delete")
                     }),
             ),
     )

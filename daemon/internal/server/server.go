@@ -21,7 +21,8 @@ type Backend interface {
 	TakeoverSession(ctx context.Context) error
 	ListConversations(ctx context.Context, count int64) ([]api.Conversation, error)
 	FetchMessages(ctx context.Context, convID string, count int64) ([]api.Message, error)
-	SendTextMessage(ctx context.Context, convID, text string) (bridge.SendMessageResult, error)
+	SendTextMessage(ctx context.Context, convID, text, replyToID string) (bridge.SendMessageResult, error)
+	DeleteMessage(ctx context.Context, messageID string) error
 	SendReaction(ctx context.Context, messageID, emoji string, remove bool) error
 	MarkRead(ctx context.Context, convID, messageID string) error
 	GetMedia(ctx context.Context, mediaID string) (mimeType, fileName string, data []byte, err error)
@@ -44,6 +45,7 @@ func New(backend Backend) *Server {
 	s.mux.HandleFunc("POST /v1/conversations/{id}/messages", s.handleSendMessage)
 	s.mux.HandleFunc("POST /v1/conversations/{id}/read", s.handleMarkRead)
 	s.mux.HandleFunc("POST /v1/messages/{id}/reactions", s.handleSendReaction)
+	s.mux.HandleFunc("DELETE /v1/messages/{id}", s.handleDeleteMessage)
 	s.mux.HandleFunc("GET /v1/media/{mediaID}", s.handleGetMedia)
 	s.mux.HandleFunc("GET /v1/events", s.handleEvents)
 	return s
@@ -107,7 +109,8 @@ func (s *Server) handleFetchMessages(w http.ResponseWriter, r *http.Request) {
 }
 
 type sendMessageBody struct {
-	Text string `json:"text"`
+	Text      string `json:"text"`
+	ReplyToID string `json:"reply_to_id,omitempty"`
 }
 
 func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
@@ -126,7 +129,7 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "text must not be empty")
 		return
 	}
-	resp, err := s.backend.SendTextMessage(r.Context(), convID, text)
+	resp, err := s.backend.SendTextMessage(r.Context(), convID, text, strings.TrimSpace(body.ReplyToID))
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
@@ -269,4 +272,17 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+func (s *Server) handleDeleteMessage(w http.ResponseWriter, r *http.Request) {
+	msgID := r.PathValue("id")
+	if msgID == "" {
+		writeError(w, http.StatusBadRequest, "missing message id")
+		return
+	}
+	if err := s.backend.DeleteMessage(r.Context(), msgID); err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"deleted": msgID})
 }

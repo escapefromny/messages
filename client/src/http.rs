@@ -83,19 +83,35 @@ impl DaemonClient {
         Ok(resp.messages)
     }
 
-    pub fn send_message(&self, conv_id: &str, text: &str) -> anyhow::Result<SendMessageResult> {
+    pub fn send_message(
+        &self,
+        conv_id: &str,
+        text: &str,
+        reply_to_id: Option<&str>,
+    ) -> anyhow::Result<SendMessageResult> {
         #[derive(Serialize)]
         struct Body<'a> {
             text: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            reply_to_id: Option<&'a str>,
         }
         let url = format!("{}/v1/conversations/{conv_id}/messages", self.base_url);
         self.agent
             .post(&url)
-            .send_json(Body { text })
+            .send_json(Body { text, reply_to_id })
             .context("POST /v1/conversations/:id/messages")?
             .body_mut()
             .read_json()
             .context("decode send message response")
+    }
+
+    pub fn delete_message(&self, message_id: &str) -> anyhow::Result<()> {
+        let url = format!("{}/v1/messages/{message_id}", self.base_url);
+        self.agent
+            .delete(&url)
+            .call()
+            .context("DELETE /v1/messages/:id")?;
+        Ok(())
     }
 
     pub fn mark_read(&self, conv_id: &str, message_id: &str) -> anyhow::Result<()> {

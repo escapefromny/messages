@@ -86,7 +86,7 @@ func (b *Bridge) FetchMessages(ctx context.Context, convID string, count int64) 
 	return out, nil
 }
 
-func (b *Bridge) SendTextMessage(ctx context.Context, convID, text string) (SendMessageResult, error) {
+func (b *Bridge) SendTextMessage(ctx context.Context, convID, text, replyToID string) (SendMessageResult, error) {
 	cli, err := b.requireClient()
 	if err != nil {
 		return SendMessageResult{}, err
@@ -118,6 +118,9 @@ func (b *Bridge) SendTextMessage(ctx context.Context, convID, text string) (Send
 			}},
 		},
 	}
+	if replyToID != "" {
+		req.Reply = &gmproto.ReplyPayload{MessageID: replyToID}
+	}
 	resp, err := cli.SendMessage(ctx, req)
 	if err != nil {
 		return SendMessageResult{}, err
@@ -126,6 +129,23 @@ func (b *Bridge) SendTextMessage(ctx context.Context, convID, text string) (Send
 		TmpID:  tmpID,
 		Status: resp.GetStatus().String(),
 	}, nil
+}
+
+func (b *Bridge) DeleteMessage(ctx context.Context, messageID string) error {
+	cli, err := b.requireClient()
+	if err != nil {
+		return err
+	}
+	if _, err := cli.DeleteMessage(ctx, messageID); err != nil {
+		return err
+	}
+	if b.db != nil {
+		if err := b.db.DeleteMessage(messageID); err != nil {
+			b.log.Error().Err(err).Str("message_id", messageID).Msg("failed to delete message from cache")
+		}
+	}
+	b.publish("message_deleted", map[string]string{"id": messageID})
+	return nil
 }
 
 func (b *Bridge) SendReaction(ctx context.Context, messageID, emoji string, remove bool) error {

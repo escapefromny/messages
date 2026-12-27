@@ -199,6 +199,14 @@ func (d *DB) EventsSince(since uint64, limit int) ([]StoredEvent, error) {
 	return events, nil
 }
 
+// DeleteMessage removes a message by ID from the local cache.
+func (d *DB) DeleteMessage(id string) error {
+	if _, err := d.sql.Exec(`DELETE FROM messages WHERE id = ?`, id); err != nil {
+		return fmt.Errorf("delete message %q: %w", id, err)
+	}
+	return nil
+}
+
 // LatestSeq returns the highest event sequence number, or 0 if the log is empty.
 func (d *DB) LatestSeq() (uint64, error) {
 	var seq int64

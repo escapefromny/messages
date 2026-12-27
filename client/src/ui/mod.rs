@@ -41,6 +41,7 @@ pub struct MessagesApp {
     pub(crate) media: HashMap<String, MediaState>,
     pub(crate) selected_message_id: Option<String>,
     pub(crate) context_menu: Option<context_menu::ContextMenuState>,
+    pub(crate) replying_to: Option<Message>,
     pub(crate) composer: Entity<TextInput>,
     pub(crate) loading: bool,
     pub(crate) error_banner: Option<String>,
@@ -80,6 +81,7 @@ impl MessagesApp {
             media: HashMap::new(),
             selected_message_id: None,
             context_menu: None,
+            replying_to: None,
             composer,
             loading: true,
             error_banner: None,
@@ -215,6 +217,7 @@ impl MessagesApp {
         self.selected_id = Some(conv_id.clone());
         self.selected_message_id = None;
         self.context_menu = None;
+        self.replying_to = None;
         self.scroll_to_bottom_pending = true;
         cx.notify();
         self.spawn_fetch_messages(conv_id, true, cx);
@@ -345,6 +348,7 @@ impl MessagesApp {
         if text.is_empty() {
             return;
         }
+        let reply_to_id = self.replying_to.take().map(|m| m.id);
         self.composer.update(cx, |input, cx| input.clear(cx));
         cx.notify();
 
@@ -352,7 +356,7 @@ impl MessagesApp {
         let (tx, rx) = async_channel::bounded(1);
         let id = conv_id.clone();
         std::thread::spawn(move || {
-            let res = client.send_message(&id, &text);
+            let res = client.send_message(&id, &text, reply_to_id.as_deref());
             let _ = tx.send_blocking((id, res));
         });
         cx.spawn(async move |this, cx| {
@@ -463,6 +467,59 @@ impl MessagesApp {
         if self.context_menu.take().is_some() {
             cx.notify();
         }
+    }
+
+    pub(crate) fn start_reply(
+        &mut self,
+        msg: Message,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.replying_to = Some(msg);
+        self.context_menu = None;
+        let handle = self.composer.read(cx).focus_handle.clone();
+        handle.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_reply(&mut self, cx: &mut Context<Self>) {
+        if self.replying_to.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn delete_message(&mut self, msg_id: String, cx: &mut Context<Self>) {
+        self.context_menu = None;
+        if self.selected_message_id.as_deref() == Some(msg_id.as_str()) {
+            self.selected_message_id = None;
+        }
+        if let Some(conv_id) = &self.selected_id
+            && let Some(list) = self.messages.get_mut(conv_id)
+        {
+            list.retain(|m| m.id != msg_id);
+        }
+        cx.notify();
+        let client = self.client.clone();
+        let conv_id = self.selected_id.clone();
+        let (tx, rx) = async_channel::bounded(1);
+        std::thread::spawn(move || {
+            let res = client.delete_message(&msg_id);
+            let _ = tx.send_blocking(res);
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(res) = rx.recv().await {
+                let _ = this.update(cx, |app, cx| {
+                    if let Err(err) = res {
+                        app.error_banner = Some(format!("Delete failed: {err}"));
+                        if let Some(id) = conv_id {
+                            app.spawn_fetch_messages(id, false, cx);
+                        }
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
     }
 
     pub(crate) fn react_to_message(

@@ -16,6 +16,8 @@ import (
 type fakeBackend struct {
 	status        bridge.Status
 	sent          string
+	sentReplyTo   string
+	deletedMsgID  string
 	readConvID    string
 	readMsgID     string
 	reactionMsgID string
@@ -45,9 +47,14 @@ func (f *fakeBackend) ListConversations(context.Context, int64) ([]api.Conversat
 func (f *fakeBackend) FetchMessages(context.Context, string, int64) ([]api.Message, error) {
 	return []api.Message{{ID: "m1", ConversationID: "c1", Text: "hi"}}, nil
 }
-func (f *fakeBackend) SendTextMessage(_ context.Context, _, text string) (bridge.SendMessageResult, error) {
+func (f *fakeBackend) SendTextMessage(_ context.Context, _, text, replyToID string) (bridge.SendMessageResult, error) {
 	f.sent = text
+	f.sentReplyTo = replyToID
 	return bridge.SendMessageResult{TmpID: "tmp_1", Status: "SUCCESS"}, nil
+}
+func (f *fakeBackend) DeleteMessage(_ context.Context, msgID string) error {
+	f.deletedMsgID = msgID
+	return nil
 }
 func (f *fakeBackend) SendReaction(_ context.Context, msgID, emoji string, remove bool) error {
 	f.reactionMsgID = msgID
