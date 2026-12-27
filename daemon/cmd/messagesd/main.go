@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	"github.com/escapefromny/messages/daemon/internal/server"
 	"github.com/escapefromny/messages/daemon/internal/store"
 	"go.mau.fi/mautrix-gmessages/pkg/libgm"
+	"go.mau.fi/mautrix-gmessages/pkg/libgm/events"
 )
 
 const defaultListen = "127.0.0.1:8742"
@@ -30,7 +33,7 @@ func main() {
 
 	cmd := "serve"
 	args := os.Args[1:]
-	if len(args) > 0 && (args[0] == "serve" || args[0] == "pair" || args[0] == "status") {
+	if len(args) > 0 && (args[0] == "serve" || args[0] == "pair" || args[0] == "status" || args[0] == "botguard-js") {
 		cmd = args[0]
 		args = args[1:]
 	}
@@ -41,6 +44,9 @@ func main() {
 		err = runPair(args, log)
 	case "status":
 		err = runStatus(args)
+	case "botguard-js":
+		fmt.Println(libgm.BotGuardExtractJS)
+		return
 	default:
 		err = runServe(args, log)
 	}
@@ -60,8 +66,14 @@ func resolveDataDir(flagVal string) (string, error) {
 func runPair(args []string, log zerolog.Logger) error {
 	fs := flag.NewFlagSet("pair", flag.ContinueOnError)
 	dataDirFlag := fs.String("data-dir", "", "directory for session storage")
+	allCookies := fs.Bool("all-cookies", false, "send all parsed cookies instead of filtering to the default set")
+	botguardFlag := fs.String("botguard", "", "path to BotGuard token JSON file (or raw JSON from messagesd botguard-js)")
+	debug := fs.Bool("debug", false, "enable debug logging for libgm HTTP responses")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *debug {
+		log = log.Level(zerolog.DebugLevel)
 	}
 	dataDir, err := resolveDataDir(*dataDirFlag)
 	if err != nil {
@@ -81,12 +93,24 @@ func runPair(args []string, log zerolog.Logger) error {
 		return err
 	}
 
+	toSend := cookies.Filter(parsed)
+	if *allCookies {
+		toSend = parsed
+	}
 	ad := libgm.NewAuthData()
-	ad.SetCookies(cookies.Filter(parsed))
+	ad.SetCookies(toSend)
+	if *debug {
+		names := make([]string, 0, len(toSend))
+		for k := range toSend {
+			names = append(names, k)
+		}
+		log.Debug().Strs("cookies", names).Msg("sending cookies")
+	}
 
 	cli := libgm.NewClient(ad, nil, log.With().Str("component", "libgm").Logger(), exhttp.ClientSettings{})
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx = log.WithContext(ctx)
 
 	if err := cli.FetchConfig(ctx); err != nil {
 		return fmt.Errorf("fetch config: %w", err)
@@ -95,7 +119,18 @@ func runPair(args []string, log zerolog.Logger) error {
 	bgCtx, bgCancel := context.WithCancel(log.WithContext(ctx))
 	defer bgCancel()
 
-	emoji, sess, err := cli.StartGaiaPairing(ctx, bgCtx, nil)
+	var bgToken *libgm.BotGuardToken
+	if *botguardFlag != "" {
+		bgToken, err = loadBotGuardToken(*botguardFlag)
+		if err != nil {
+			return err
+		}
+	}
+
+	emoji, sess, err := cli.StartGaiaPairing(ctx, bgCtx, bgToken)
+	if errors.Is(err, events.ErrAttestationRequired) {
+		return fmt.Errorf("Google requested a BotGuard attestation token (TachyonError 49). Run `messagesd botguard-js`, paste it into DevTools console on https://messages.google.com/web/config, save the output to bg.json, and re-run with --botguard bg.json: %w", err)
+	}
 	if err != nil {
 		return fmt.Errorf("start gaia pairing: %w", err)
 	}
@@ -181,4 +216,27 @@ func runStatus(args []string) error {
 	defer resp.Body.Close()
 	_, err = io.Copy(os.Stdout, resp.Body)
 	return err
+}
+
+func loadBotGuardToken(spec string) (*libgm.BotGuardToken, error) {
+	raw := strings.TrimSpace(spec)
+	if !strings.HasPrefix(raw, "{") {
+		b, err := os.ReadFile(raw)
+		if err != nil {
+			return nil, fmt.Errorf("read botguard file: %w", err)
+		}
+		raw = strings.TrimSpace(string(b))
+	}
+	var wrapper struct {
+		BotGuardToken string `json:"botguard_token"`
+	}
+	if err := json.Unmarshal([]byte(raw), &wrapper); err == nil && wrapper.BotGuardToken != "" {
+		raw = wrapper.BotGuardToken
+	}
+	tok, err := libgm.ParseBotGuardToken(raw)
+	if err != nil {
+		return nil, err
+	}
+	tok.Token.IsRetry = 1
+	return tok, nil
 }
