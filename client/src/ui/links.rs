@@ -98,9 +98,14 @@ pub fn render_link_preview_card(
     app: &MessagesApp,
     msg: &Message,
 ) -> Option<AnyElement> {
-    let url = first_url(&msg.text)?;
-    let Some(LinkPreviewState::Ready(preview)) = app.link_previews.get(&url) else {
-        return None;
+    let preview = if let Some(lp) = msg.link_preview.as_ref() {
+        lp
+    } else {
+        let url = first_url(&msg.text)?;
+        match app.link_previews.get(&url) {
+            Some(LinkPreviewState::Ready(p)) => p,
+            _ => return None,
+        }
     };
     if preview.title.is_empty() && preview.description.is_empty() && preview.image_url.is_empty() {
         return None;

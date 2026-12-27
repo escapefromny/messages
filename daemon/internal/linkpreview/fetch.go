@@ -220,6 +220,31 @@ func resolveRelative(base *url.URL, ref string) (string, error) {
 	return resolved.String(), nil
 }
 
+// FetchAndCacheImage downloads rawURL (with SSRF/size checks) and saves it via saveImage.
+func FetchAndCacheImage(ctx context.Context, rawURL string, saveImage ImageSaver) (string, error) {
+	if saveImage == nil {
+		return "", errors.New("nil image saver")
+	}
+	client := &http.Client{
+		Timeout: fetchTimeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= maxRedirects {
+				return errors.New("too many redirects")
+			}
+			_, err := validateURL(req.Context(), req.URL.String())
+			return err
+		},
+	}
+	mediaID, mime, data, err := fetchImage(ctx, client, rawURL)
+	if err != nil {
+		return "", err
+	}
+	if err := saveImage(mediaID, mime, data); err != nil {
+		return "", err
+	}
+	return "/v1/media/" + mediaID, nil
+}
+
 func fetchImage(ctx context.Context, client *http.Client, rawURL string) (string, string, []byte, error) {
 	if _, err := validateURL(ctx, rawURL); err != nil {
 		return "", "", nil, err

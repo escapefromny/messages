@@ -152,6 +152,8 @@ pub struct Message {
     pub reactions: Vec<Reaction>,
     #[serde(default)]
     pub attachments: Vec<Attachment>,
+    #[serde(default)]
+    pub link_preview: Option<LinkPreview>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

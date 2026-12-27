@@ -152,6 +152,24 @@ func MapMessage(m *gmproto.Message) Message {
 		ReplyToID:      m.GetReplyMessage().GetMessageID(),
 		Reactions:      reactions,
 		Attachments:    attachments,
+		LinkPreview:    mapLinkPreview(m.GetLinkPreview()),
+	}
+}
+
+func mapLinkPreview(lp *gmproto.LinkPreview) *LinkPreview {
+	if lp == nil {
+		return nil
+	}
+	if lp.GetTitle() == "" && lp.GetDescription() == "" && lp.GetImageURL() == "" {
+		return nil
+	}
+	site := strings.TrimPrefix(strings.TrimSpace(lp.GetDomain()), "www.")
+	return &LinkPreview{
+		URL:         strings.TrimSpace(lp.GetURL()),
+		Title:       strings.TrimSpace(lp.GetTitle()),
+		Description: strings.TrimSpace(lp.GetDescription()),
+		SiteName:    site,
+		ImageURL:    strings.TrimSpace(lp.GetImageURL()),
 	}
 }
 

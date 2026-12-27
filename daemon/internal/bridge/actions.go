@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -81,6 +82,7 @@ func (b *Bridge) FetchMessages(ctx context.Context, convID string, count int64) 
 		}
 		b.cacheMediaFromMessage(m)
 		mapped := api.MapMessage(m)
+		b.cacheLinkPreviewImage(ctx, &mapped)
 		b.persistMessage(mapped)
 		out = append(out, mapped)
 	}
@@ -251,6 +253,29 @@ func (b *Bridge) GetLinkPreview(ctx context.Context, rawURL string) (api.LinkPre
 		}
 	}
 	return preview, nil
+}
+
+func (b *Bridge) cacheLinkPreviewImage(ctx context.Context, m *api.Message) {
+	if m == nil || m.LinkPreview == nil || b.db == nil {
+		return
+	}
+	rawImg := m.LinkPreview.ImageURL
+	if rawImg == "" || strings.HasPrefix(rawImg, "/v1/media/") {
+		return
+	}
+	if !strings.HasPrefix(rawImg, "http://") && !strings.HasPrefix(rawImg, "https://") {
+		m.LinkPreview.ImageURL = ""
+		return
+	}
+	saver := func(mediaID, mimeType string, data []byte) error {
+		return b.db.SaveMedia(mediaID, mimeType, "", data)
+	}
+	localURL, err := linkpreview.FetchAndCacheImage(ctx, rawImg, saver)
+	if err != nil {
+		m.LinkPreview.ImageURL = ""
+		return
+	}
+	m.LinkPreview.ImageURL = localURL
 }
 
 func (b *Bridge) persistConversation(c api.Conversation) {

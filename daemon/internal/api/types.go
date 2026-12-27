@@ -43,6 +43,7 @@ type Message struct {
 	ReplyToID      string       `json:"reply_to_id,omitempty"`
 	Reactions      []Reaction   `json:"reactions,omitempty"`
 	Attachments    []Attachment `json:"attachments,omitempty"`
+	LinkPreview    *LinkPreview `json:"link_preview,omitempty"`
 }
 
 // Reaction groups participants who reacted with a single emoji.

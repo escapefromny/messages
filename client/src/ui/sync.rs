@@ -174,6 +174,12 @@ impl MessagesApp {
         cx: &mut Context<Self>,
     ) {
         for msg in list {
+            if let Some(lp) = msg.link_preview.as_ref() {
+                if !lp.image_url.is_empty() {
+                    self.ensure_media_url(lp.image_url.clone(), "image/jpeg".to_owned(), cx);
+                }
+                continue;
+            }
             let Some(url) = links::first_url(&msg.text) else {
                 continue;
             };
