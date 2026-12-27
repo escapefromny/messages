@@ -195,6 +195,7 @@ func (b *Bridge) GetMedia(ctx context.Context, mediaID string) (string, string, 
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
 	}
+	mimeType, data = maybeTranscodeHEIC(ctx, mimeType, data)
 	if b.db != nil {
 		if err := b.db.SaveMedia(mediaID, mimeType, meta.fileName, data); err != nil {
 			b.log.Error().Err(err).Str("media_id", mediaID).Msg("failed to cache downloaded media")
@@ -283,6 +284,7 @@ func (b *Bridge) recordMediaMeta(msgID string, idx int, mc *gmproto.MediaContent
 		if mimeType == "" {
 			mimeType = "application/octet-stream"
 		}
+		mimeType, data = maybeTranscodeHEIC(context.Background(), mimeType, data)
 		if err := b.db.SaveMedia(id, mimeType, mc.GetMediaName(), data); err != nil {
 			b.log.Error().Err(err).Str("media_id", id).Msg("failed to cache inline media")
 		}

@@ -2,8 +2,8 @@
 
 use gpui::{
     Context, Corners, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ObjectFit,
-    ParentElement, Pixels, StatefulInteractiveElement, Styled, StyledImage, div, img,
-    prelude::FluentBuilder, px,
+    ParentElement, Pixels, SharedString, StatefulInteractiveElement, Styled, StyledImage, div,
+    img, prelude::FluentBuilder, px,
 };
 
 use crate::api::{Conversation, Message};
@@ -252,6 +252,7 @@ fn render_bubble(app: &MessagesApp, msg: &Message, is_group: bool) -> impl IntoE
                                 let (w, h) = fit_image_size(att.width, att.height, 360.0, 320.0);
                                 let fallback = label.clone();
                                 return img(image.clone())
+                                    .id(SharedString::from(format!("att-{}", att.id)))
                                     .w(px(w))
                                     .h(px(h))
                                     .rounded(px(8.0))
