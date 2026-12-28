@@ -134,14 +134,14 @@ fn render_status_banner(
             p.window_fg,
         ),
         "auth_expired" => (
-            "Session expired — run `messagesd pair` to reconnect.",
+            "Session expired — run `efny-messages pair` to reconnect.",
             false,
             p.destructive_bg.opacity(0.18),
             p.window_fg,
         ),
         "reconnecting" => ("Reconnecting to phone...", false, p.card_hover, p.muted_fg),
         "unpaired" => (
-            "Daemon is unpaired — run `messagesd pair` first.",
+            "Not paired — run `efny-messages pair` first.",
             false,
             p.destructive_bg.opacity(0.18),
             p.window_fg,

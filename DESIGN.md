@@ -1,83 +1,73 @@
 # Messages
 
-Native Linux SMS/RCS client backed by Google Messages via `libgm` (`mautrix/gmessages`).
+Native Linux SMS/RCS client (`efny-messages`) powered by GPUI 0.3 and `grcs`.
 
 ## Architecture
 
-Two strictly decoupled processes communicating over **HTTP/JSON + SSE**:
+`efny-messages` talks to a unified `BackendClient` that defaults to an in-process **embedded `grcs::Client`** while preserving an optional **remote HTTP/JSON + SSE** fallback:
 
-1. **Daemon (Go, wrapping `libgm`)**
-   - Owns the Google Messages web pairing, encryption, long-polling, send/receive, reactions, and media.
-   - Persists conversations, participants, messages, reactions, read state, and attachment metadata in SQLite.
-   - Serves media blobs over HTTP (never passes local filesystem paths to the client).
-   - Exposes a monotonic event sequence cursor (`seq`) for reconnect catch-up (`GET /events?since=<seq>`).
-   - Defaults to listening locally on `127.0.0.1`.
+1. **Embedded `grcs` Mode (Default)**
+   - Activated whenever `daemon_url` is unset (`None`).
+   - Embeds `grcs::Client` directly in-process: zero external Go daemon, `protoc`, OpenSSL, or Tokio runtime.
+   - Owns Google Messages pairing (Gaia + BotGuard + UKEY2 P-256), request/media cryptography, chunked long-polling, SQLite WAL persistence (`grcs.db`), FTS5 search, ~4% fringe-trimmed avatar caching, SSRF-guarded OpenGraph link previews, and Bugle protocol workarounds (2-step `CREATE_RCS` group priming + `FAILURE_2`/`FAILURE_3` retry recovery).
+   - Stores state under `$XDG_DATA_HOME/escapefromny-messages` or `~/.local/share/escapefromny-messages` (overridable via `data_dir` in `config.toml` or `EFNY_MESSAGES_DATA_DIR`), and transparently imports any existing `session.json` on first open.
+   - Bridges `grcs::Client::events_since(seq)` and `grcs::Client::subscribe()` directly into monotonic `DaemonEvent` updates for the UI.
 
-2. **Client (Rust, GPUI 0.3)**
+2. **Remote HTTP/SSE Mode (Optional Fallback)**
+   - Activated by setting `daemon_url = "https://..."` in `~/.config/escapefromny-messages/config.toml` or `EFNY_MESSAGES_URL`.
+   - Routes all operations and `/v1/events?since=<seq>` SSE streaming through `HttpClient` (`ureq`, zero Tokio) with no shared filesystem assumptions.
+
+3. **Desktop UI (Rust, GPUI 0.3)**
    - Styled to match `efny-settings` / `escapefromny/terminal` (libadwaita light/dark + GNOME accent colors via portal `SettingChanged`).
-   - Zero Tokio. Uses blocking threads / channels or `smol` as needed.
-   - Talks to the daemon exclusively over the HTTP/JSON + SSE API.
+   - Zero Tokio. Uses `std::thread` and `async-channel`.
 
 ### Portability Requirement
 
-Run locally per machine by default so no central server is required. **If the session handoff between machines ever gets annoying, pointing the client at `another-machine` later must be a one-line daemon URL config change**—same binary, same API.
+Run self-contained locally per machine by default so no central server or separate daemon process is required. **If session handoff between machines ever gets annoying, pointing the client at a remote daemon later remains a one-line `daemon_url` config change**—same binary, same UI state model.
 
 Implications:
-- No shared filesystem assumptions between client and daemon.
-- Monotonic `seq` event cursor so multiple clients or waking laptops catch up cleanly.
-- Connection state exposed via the API (`connected`, `phone_offline`, `displaced`, `auth_expired`, `reconnecting`).
+- Media and avatars resolve through logical routes (`/v1/media/{id}`, `/v1/contacts/{id}/avatar`) rather than leaking local filesystem paths into UI views.
+- Monotonic `seq` event cursor so waking laptops or remote clients catch up cleanly.
+- Connection state surfaced consistently (`connected`, `phone_offline`, `displaced`, `auth_expired`, `reconnecting`, `unpaired`).
 
 ## Auth & Session Handling
 
-- Google discontinued QR pairing for third-party clients; pairing uses **Google Account (Gaia) cookies + emoji tap confirmation** on the phone.
-- **v1 auth flow:** CLI cookie-paste / re-pair flow (e.g., from a clean Firefox private window). Avoids Chrome DBSC (Device Bound Session Credentials) breakage and profile scraping.
-- Required cookies typically include `SID`, `HSID`, `SSID`, `OSID`, `APISID`, `SAPISID`, and `__Secure-1PSIDTS`.
-- **Single active session limit:** Google Messages for Web allows only one active client session at a time, even with Gaia pairing. When displaced by another machine, the UI surfaces a **`Use here`** takeover button.
-- Pin and track `mautrix/gmessages` (`libgm`) updates cleanly to absorb upstream Gaia/auth hash changes (`SAPISID1PHASH`, `SAPISID3PHASH`, etc.).
+- Google discontinued QR pairing for third-party clients; pairing uses **Google Account (Gaia) cookies + BotGuard attestation + UKEY2 emoji confirmation** on the phone.
+- **Standalone pairing (`efny-messages pair`):**
+  - Default mode launches an ephemeral WebKit2GTK sign-in window (`python3` + GTK3/WebKit2 4.1) executing `grcs::Client::botguard_script()` on `https://messages.google.com/web/config` to capture session cookies and a BotGuard token automatically.
+  - Headless/manual fallback accepts `--cookies <file-or-header>` and `--botguard <token-or-file>` (plus `--print-botguard-js`).
+  - Prints the verification emoji and Noto Emoji SVG URL, waits via `PairingSession::wait_for_confirmation`, and persists credentials into `grcs.db`.
+- Required cookies include `SID`, `HSID`, `OSID`, `SSID`, `APISID`, and `SAPISID` (with optional `__Secure-1PSIDTS`, `__Secure-3PSIDTS`, `__Secure-OSID`, `SIDCC`).
+- **Single active session limit:** Google Messages for Web allows only one active client session at a time. When displaced by another window, the UI surfaces a **`Use here`** takeover button (`grcs::Client::takeover`).
 
 ## License Note
 
-`libgm` (`mautrix/gmessages`) is **AGPL-3.0**. Keep that in mind if this daemon is ever published.
+`grcs` (and protocol schemas derived from `mautrix/gmessages`) is **AGPL-3.0-or-later**. Keep that in mind if binaries or source are published.
 
 ## Scope & Roadmap
 
-### v1 Core
-- 1:1 and group SMS/RCS send and receive
-- Read receipts
-- Reactions
-- Image send and receive
-- Connection/status banner (`connected`, `phone_offline`, `displaced` with `Use here`, `auth_expired`)
-- CLI cookie-paste pairing / re-pair flow
+### Core (Implemented)
+- 1:1 and group SMS/MMS/RCS send and receive (including named RCS group creation)
+- Read receipts, inline replies, message deletion, and reactions
+- Image receive/preview, fringe-trimmed contact avatars, and SSRF-safe OpenGraph link previews
+- Address-book contact sync, search, and multi-recipient `New Message` picker
+- Connection/status banner (`connected`, `phone_offline`, `displaced` with `Use here`, `auth_expired`, `unpaired`)
+- Standalone `efny-messages pair` CLI (WebKit2GTK ephemeral browser + manual fallback)
 
-### Everyday UX (post-core)
-- Starting a new conversation (raw phone number first; contact lookup later since `libgm` only knows existing participants)
-- Replies / quoted messages
-- Typing indicators (incoming and outgoing)
-- Non-image media (videos, PDFs/files, GIFs) and link previews
-- 2FA / OTP one-click copy
-- Unreads, archive, mute, delete conversation, mark-as-read
-- Full-text search across cached SQLite messages + conversation filter
-- Delivery states (`sending` -> `sent` -> `delivered` -> `read` -> `failed` with retry) and SMS vs. RCS indicator
-- Clipboard image paste and drag-and-drop into composer
-- Per-conversation draft persistence
-- Emoji picker
-- Multi-line composer (`Enter` to send, `Shift+Enter` for newline, spellcheck)
+### Everyday UX (Next)
+- Outgoing attachment picker, clipboard image paste, and drag-and-drop (`grcs::Client::send_attachment` is ready)
+- Typing indicators (incoming and outgoing via `grcs::Client::set_typing`)
+- Full-text message search UI wired to `grcs::Client::search_messages` (SQLite FTS5)
+- Non-image media downloads (videos, PDFs/files) and 2FA / OTP one-click copy
+- Archive/unarchive and delete conversation actions in UI
+- Per-conversation draft persistence and emoji picker
 
-### Desktop Integration (post-core)
-- `org.freedesktop.Notifications` with sender/preview, click-to-jump-to-thread, and optional inline reply
-- Unread badge on dock/tray icon
-- Option to keep the daemon running when the window closes
-- Re-auth notification / prompt when Google expires cookies
+### Desktop Integration (Next)
+- `org.freedesktop.Notifications` with sender/preview, click-to-jump-to-thread, and inline reply
+- Unread badge on dock/tray icon and background window-close mode
+- Re-auth notification prompt when Google expires session credentials
 
-### Open Decisions (revisit as needed)
-- **Media caching:** eager on receive vs. lazy on first view (and disk cache limits).
-- **Offline sends:** local outbox queue + retry when the phone is unreachable vs. fail fast with manual retry.
-- **Initial backfill depth:** how far back to sync on first pair.
-- **Contacts:** raw phone number only vs. separate Google Contacts sync.
-
-### Known `libgm` / Protocol Ceilings
-- **Phone dependency:** the Android phone must stay powered on and online; the daemon relays through it.
-- **Message editing:** not cleanly supported by the web protocol.
-- **Delete-for-everyone:** limited to what the web client exposes.
-- **Voice notes:** audio files can be sent as attachments, but native voice-note recording/playback is not seamless.
-- **Periodic re-auth:** Google expires web sessions periodically, requiring re-pairing.
+### Known Protocol Ceilings
+- **Phone dependency:** the Android phone must stay powered on and online; Google Messages relays through it.
+- **Message editing & delete-for-everyone:** limited to what the Google Messages web relay exposes.
+- **Periodic re-auth:** Google expires web sessions periodically, requiring `efny-messages pair`.

@@ -1,4 +1,4 @@
-//! Root GPUI view wiring libadwaita appearance, daemon HTTP calls, and SSE events.
+//! Root GPUI view wiring libadwaita appearance, backend calls, and live events.
 
 mod actions;
 mod bubble;
@@ -24,7 +24,7 @@ use gpui_component::input::{InputEvent, InputState, TextareaState};
 
 use crate::adwaita::{Appearance, read_appearance, watch_appearance};
 use crate::api::{Contact, Conversation, Health, LinkPreview, Message};
-use crate::http::{DaemonClient, spawn_event_stream};
+use crate::backend::BackendClient;
 use crate::window_state::{UiState, clamp_sidebar_width};
 
 pub(crate) const SKELETON_DELAY: Duration = Duration::from_millis(150);
@@ -51,7 +51,7 @@ pub(crate) enum LinkPreviewState {
 
 pub struct MessagesApp {
     pub(crate) appearance: Appearance,
-    pub(crate) client: DaemonClient,
+    pub(crate) client: BackendClient,
     pub(crate) health: Health,
     pub(crate) conversations: Vec<Conversation>,
     pub(crate) contacts: Vec<Contact>,
@@ -92,7 +92,7 @@ impl Focusable for MessagesApp {
 
 impl MessagesApp {
     pub fn new(
-        daemon_url: String,
+        client: BackendClient,
         ui_state: UiState,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -134,7 +134,8 @@ impl MessagesApp {
         .detach();
         let group_name_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Group name (optional)"));
-        let client = DaemonClient::new(daemon_url.clone());
+        let initial_seq = client.initial_event_seq();
+        let rx_sse = client.spawn_event_stream(initial_seq);
 
         let app = Self {
             appearance,
@@ -189,7 +190,6 @@ impl MessagesApp {
         })
         .detach();
 
-        let rx_sse = spawn_event_stream(daemon_url, 0);
         cx.spawn(async move |this, cx| {
             while let Ok(evt) = rx_sse.recv().await {
                 if this

@@ -288,10 +288,24 @@ impl MessagesApp {
                 if let Some(d) = evt.payload.get("detail").and_then(|v| v.as_str()) {
                     self.health.detail = d.to_owned();
                 }
+                if let Some(acc) = evt.payload.get("account").and_then(|v| v.as_str())
+                    && !acc.is_empty()
+                {
+                    self.health.account = acc.to_owned();
+                }
                 cx.notify();
             }
             "conversation" => {
                 if let Ok(conv) = serde_json::from_value::<Conversation>(evt.payload) {
+                    for pt in &conv.participants {
+                        if !pt.is_me && !pt.avatar_url.is_empty() {
+                            self.ensure_media_url(
+                                pt.avatar_url.clone(),
+                                "image/jpeg".to_owned(),
+                                cx,
+                            );
+                        }
+                    }
                     if let Some(existing) = self.conversations.iter_mut().find(|c| c.id == conv.id)
                     {
                         *existing = conv;
@@ -303,8 +317,20 @@ impl MessagesApp {
                     cx.notify();
                 }
             }
+            "conversation_deleted" => {
+                if let Some(id) = evt.payload.get("id").and_then(|v| v.as_str()) {
+                    self.conversations.retain(|c| c.id != id);
+                    self.messages.remove(id);
+                    if self.selected_id.as_deref() == Some(id) {
+                        self.selected_id = self.conversations.first().map(|c| c.id.clone());
+                    }
+                    cx.notify();
+                }
+            }
             "message" => {
                 if let Ok(msg) = serde_json::from_value::<Message>(evt.payload) {
+                    self.ensure_media_for_messages(std::slice::from_ref(&msg), cx);
+                    self.ensure_link_previews_for_messages(std::slice::from_ref(&msg), cx);
                     let list = self.messages.entry(msg.conversation_id.clone()).or_default();
                     if let Some(existing) = list.iter_mut().find(|m| m.id == msg.id) {
                         *existing = msg;
@@ -319,6 +345,20 @@ impl MessagesApp {
                     }
                     cx.notify();
                 }
+            }
+            "message_deleted" => {
+                if let Some(mid) = evt.payload.get("message_id").and_then(|v| v.as_str()) {
+                    for list in self.messages.values_mut() {
+                        list.retain(|m| m.id != mid);
+                    }
+                    if self.selected_message_id.as_deref() == Some(mid) {
+                        self.selected_message_id = None;
+                    }
+                    cx.notify();
+                }
+            }
+            "contacts_updated" => {
+                self.spawn_fetch_contacts(false, cx);
             }
             _ => {}
         }

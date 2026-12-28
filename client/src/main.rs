@@ -1,27 +1,55 @@
-//! Native Linux SMS/RCS client powered by GPUI 0.3 and `messagesd`.
+//! Native Linux SMS/RCS client powered by GPUI 0.3 and `grcs`.
 
 mod adwaita;
 mod api;
+mod backend;
 mod config;
 mod http;
+mod pair;
+mod pair_cookies;
+#[cfg(test)]
+mod pair_tests;
 mod theme_sync;
 mod title_bar;
 mod ui;
 mod window_frame;
 mod window_state;
 
+use std::io::{self, Write};
+use std::process::ExitCode;
+
 use gpui::{
     App, AppContext, Bounds, TitlebarOptions, WindowBackgroundAppearance, WindowBounds,
     WindowDecorations, WindowOptions, px, size,
 };
 
+use crate::backend::BackendClient;
 use crate::config::Config;
 use crate::ui::MessagesApp;
 use crate::window_frame::WindowFrame;
 use crate::window_state::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, UiState};
 
-fn main() {
+fn main() -> ExitCode {
     let cfg = Config::load();
+    let cli_args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(result) = pair::maybe_run_cli(&cli_args, &cfg) {
+        return match result {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                let _ = writeln!(io::stderr(), "efny-messages: {err:#}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+    let backend = match BackendClient::from_config(&cfg) {
+        Ok(client) => client,
+        Err(err) => {
+            let _ = writeln!(io::stderr(), "efny-messages: failed to open backend: {err:#}");
+            return ExitCode::FAILURE;
+        }
+    };
+
     let ui_state = UiState::load();
     gpui_platform::application().run(move |cx: &mut App| {
         gpui_component::init(cx);
@@ -41,7 +69,6 @@ fn main() {
         ));
         let bounds = Bounds::centered(None, surface, cx);
         let min_surface = WindowFrame::surface_for(size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT)));
-        let daemon_url = cfg.daemon_url.clone();
         let opening = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -57,7 +84,7 @@ fn main() {
                 app_id: Some("org.escapefromny.Messages".to_owned()),
                 ..WindowOptions::default()
             },
-            move |window, cx| cx.new(|cx| MessagesApp::new(daemon_url, ui_state, window, cx)),
+            move |window, cx| cx.new(|cx| MessagesApp::new(backend, ui_state, window, cx)),
         );
 
         cx.spawn(async move |cx| {
@@ -73,4 +100,5 @@ fn main() {
 
         cx.activate(true);
     });
+    ExitCode::SUCCESS
 }

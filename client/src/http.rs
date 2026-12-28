@@ -1,4 +1,4 @@
-//! Blocking HTTP client and SSE stream reader for `messagesd` (zero Tokio).
+//! Blocking HTTP client and SSE stream reader for remote daemon mode (zero Tokio).
 
 use std::io::{BufRead, BufReader};
 use std::time::Duration;
@@ -12,12 +12,12 @@ use crate::api::{
 };
 
 #[derive(Debug, Clone)]
-pub struct DaemonClient {
+pub struct HttpClient {
     base_url: String,
     agent: ureq::Agent,
 }
 
-impl DaemonClient {
+impl HttpClient {
     pub fn new(base_url: impl Into<String>) -> Self {
         let cfg = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(15)))
@@ -167,6 +167,7 @@ impl DaemonClient {
             .context("read media body")?;
         Ok((content_type, bytes))
     }
+
     pub fn list_contacts(&self, query: &str, refresh: bool) -> anyhow::Result<Vec<Contact>> {
         let q = percent_encode_query(query);
         let flag = if refresh { "1" } else { "0" };
@@ -233,7 +234,7 @@ fn percent_encode_query(s: &str) -> String {
 
 /// Spawns a background thread reading SSE events from `/v1/events?since=<seq>`.
 /// Exits cleanly when the receiver is dropped.
-pub fn spawn_event_stream(base_url: String, initial_since: u64) -> async_channel::Receiver<DaemonEvent> {
+pub fn spawn_sse_stream(base_url: String, initial_since: u64) -> async_channel::Receiver<DaemonEvent> {
     let (tx, rx) = async_channel::unbounded();
     std::thread::spawn(move || {
         let agent: ureq::Agent = ureq::Agent::config_builder()
