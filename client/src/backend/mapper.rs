@@ -133,6 +133,7 @@ pub fn map_link_preview(lp: grcs::LinkPreview) -> LinkPreview {
 pub fn map_message(m: grcs::Message) -> Message {
     Message {
         id: m.id,
+        tmp_id: m.tmp_id.unwrap_or_default(),
         conversation_id: m.thread_id,
         sender_id: m.sender_id,
         sender_name: m.sender_name,

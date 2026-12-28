@@ -248,6 +248,7 @@ mod tests {
 
         let msg = Message {
             id: "m1".into(),
+            tmp_id: String::new(),
             text: "see https://example.com/a".into(),
             link_preview: Some(LinkPreview {
                 url: "https://example.com/a".into(),

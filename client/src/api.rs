@@ -169,6 +169,8 @@ pub struct Attachment {
 pub struct Message {
     pub id: String,
     #[serde(default)]
+    pub tmp_id: String,
+    #[serde(default)]
     pub conversation_id: String,
     #[serde(default)]
     pub sender_id: String,

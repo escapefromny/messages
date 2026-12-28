@@ -63,6 +63,7 @@ fn seed_domain_rows(dir: &std::path::Path) {
 
     let message = grcs::Message {
         id: "msg-1".to_owned(),
+        tmp_id: None,
         thread_id: "conv-1".to_owned(),
         sender_id: "part-alex".to_owned(),
         sender_name: "Alex Rivera".to_owned(),

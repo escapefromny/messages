@@ -6,7 +6,8 @@ use gpui::{Context, Image, ImageFormat};
 
 use crate::api::{Conversation, DaemonEvent, Message};
 use crate::ui::event_decode::{
-    apply_status_payload, decode_one_or_many, extract_deleted_message_id, resolve_preview_fetch_url,
+    apply_status_payload, decode_one_or_many, extract_deleted_message_id,
+    resolve_preview_fetch_url, upsert_message_in_list,
 };
 use crate::ui::{LinkPreviewState, MediaState, MessagesApp};
 
@@ -329,18 +330,18 @@ impl MessagesApp {
                     self.ensure_media_for_messages(&msgs, cx);
                     self.ensure_link_previews_for_messages(&msgs, cx);
                     for msg in msgs {
+                        if !msg.tmp_id.is_empty()
+                            && msg.id != msg.tmp_id
+                            && self.selected_message_id.as_deref() == Some(msg.tmp_id.as_str())
+                        {
+                            self.selected_message_id = Some(msg.id.clone());
+                        }
                         let conv_id = msg.conversation_id.clone();
                         let is_active = self.selected_id.as_deref() == Some(conv_id.as_str());
                         let near_bottom = self.is_near_bottom();
                         let list = self.messages.entry(conv_id).or_default();
-                        if let Some(existing) = list.iter_mut().find(|m| m.id == msg.id) {
-                            *existing = msg;
-                        } else {
-                            list.insert(0, msg);
-                            list.sort_by_key(|m| std::cmp::Reverse(m.timestamp_ms));
-                            if is_active && near_bottom {
-                                self.scroll_to_bottom_pending = true;
-                            }
+                        if upsert_message_in_list(list, msg) && is_active && near_bottom {
+                            self.scroll_to_bottom_pending = true;
                         }
                     }
                     cx.notify();

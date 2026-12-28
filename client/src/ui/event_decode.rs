@@ -88,6 +88,57 @@ pub(crate) fn extract_deleted_message_id(payload: &Value) -> Option<&str> {
         .filter(|s| !s.is_empty())
 }
 
+fn matches_incoming_message(existing: &Message, incoming: &Message) -> bool {
+    existing.id == incoming.id
+        || (!incoming.tmp_id.is_empty()
+            && (existing.id == incoming.tmp_id || existing.tmp_id == incoming.tmp_id))
+        || (!existing.tmp_id.is_empty() && existing.tmp_id == incoming.id)
+}
+
+fn sort_message_list(list: &mut [Message]) {
+    list.sort_by(|a, b| {
+        b.timestamp_ms
+            .cmp(&a.timestamp_ms)
+            .then_with(|| b.id.cmp(&a.id))
+    });
+}
+
+/// Upserts `msg` into `list` (ordered newest-first by `(timestamp_ms DESC, id DESC)`),
+/// atomically promoting any matching `tmp_id` optimistic bubble in-place and pruning residual
+/// duplicates. Returns `true` when `msg` was inserted as a brand-new bubble.
+pub(crate) fn upsert_message_in_list(list: &mut Vec<Message>, mut msg: Message) -> bool {
+    if let Some(idx) = list.iter().position(|m| matches_incoming_message(m, &msg)) {
+        let stale_optimistic = msg.status == "sending"
+            && list[idx].id != msg.id
+            && list[idx].tmp_id == msg.id;
+        if !stale_optimistic {
+            if msg.tmp_id.is_empty() && !list[idx].tmp_id.is_empty() {
+                msg.tmp_id = list[idx].tmp_id.clone();
+            }
+            list[idx] = msg.clone();
+        }
+        let anchor_id = list[idx].id.clone();
+        let anchor_tmp = list[idx].tmp_id.clone();
+        let mut i = list.len();
+        while i > 0 {
+            i -= 1;
+            if i != idx
+                && (list[i].id == anchor_id
+                    || (!anchor_tmp.is_empty()
+                        && (list[i].id == anchor_tmp || list[i].tmp_id == anchor_tmp)))
+            {
+                list.remove(i);
+            }
+        }
+        sort_message_list(list);
+        false
+    } else {
+        list.insert(0, msg);
+        sort_message_list(list);
+        true
+    }
+}
+
 pub(crate) fn apply_status_payload(health: &mut Health, payload: &Value) {
     if let Some(st) = payload.get("state").and_then(Value::as_str) {
         health.state = st.to_owned();
@@ -105,85 +156,5 @@ pub(crate) fn apply_status_payload(health: &mut Health, payload: &Value) {
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-    use crate::api::{Conversation, LinkPreview};
-
-    #[test]
-    fn decodes_single_and_array_sse_payloads_and_deleted_ids() {
-        let single_convs: Vec<Conversation> =
-            decode_one_or_many(json!({"id": "c1", "name": "One"}));
-        assert_eq!(single_convs.len(), 1);
-        assert_eq!(single_convs[0].id, "c1");
-
-        let array_msgs: Vec<Message> = decode_one_or_many(json!([
-            {"id": "m1", "conversation_id": "c1", "text": "a"},
-            {"id": "m2", "conversation_id": "c1", "text": "b"}
-        ]));
-        assert_eq!(array_msgs.len(), 2);
-        assert_eq!(array_msgs[1].id, "m2");
-
-        assert_eq!(
-            extract_deleted_message_id(&json!({"id": "remote-del-1"})),
-            Some("remote-del-1")
-        );
-        assert_eq!(
-            extract_deleted_message_id(&json!({"message_id": "emb-del-2"})),
-            Some("emb-del-2")
-        );
-    }
-
-    #[test]
-    fn clears_account_on_unpaired_and_maps_disconnected_banner() {
-        let mut health = Health {
-            state: "connected".into(),
-            detail: String::new(),
-            account: "user@example.com".into(),
-            latest_seq: 5,
-        };
-        apply_status_payload(&mut health, &json!({"state": "unpaired", "detail": ""}));
-        assert_eq!(health.state, "unpaired");
-        assert_eq!(health.account, "");
-
-        let disc = status_banner_spec("disconnected").unwrap();
-        assert!(disc.label.contains("Offline"));
-        assert!(!disc.show_takeover);
-        assert!(status_banner_spec("displaced").unwrap().show_takeover);
-        assert!(status_banner_spec("connected").is_none());
-    }
-
-    #[test]
-    fn preview_fetch_url_falls_through_when_native_image_url_is_empty() {
-        let mut msg = Message {
-            id: "m1".into(),
-            conversation_id: "c1".into(),
-            sender_id: String::new(),
-            sender_name: String::new(),
-            from_me: false,
-            is_system: false,
-            text: "check https://fallback.example/x".into(),
-            timestamp_ms: 0,
-            status: String::new(),
-            is_rcs: true,
-            reply_to_id: String::new(),
-            reactions: Vec::new(),
-            attachments: Vec::new(),
-            link_preview: Some(LinkPreview {
-                url: "https://native.example/p".into(),
-                title: "Native".into(),
-                description: String::new(),
-                site_name: String::new(),
-                image_url: String::new(),
-            }),
-        };
-        assert_eq!(
-            resolve_preview_fetch_url(&msg).as_deref(),
-            Some("https://native.example/p")
-        );
-
-        msg.link_preview.as_mut().unwrap().image_url = "/v1/media/lp-cached".into();
-        assert_eq!(resolve_preview_fetch_url(&msg), None);
-    }
-}
+#[path = "event_decode_tests.rs"]
+mod tests;
