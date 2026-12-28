@@ -26,6 +26,11 @@ func MapParticipant(p *gmproto.Participant) Participant {
 	if name == "" {
 		name = p.GetFirstName()
 	}
+	contactID := strings.TrimSpace(p.GetContactID())
+	avatarURL := ""
+	if contactID != "" {
+		avatarURL = "/v1/contacts/" + url.PathEscape(contactID) + "/avatar"
+	}
 	return Participant{
 		ID:             p.GetID().GetParticipantID(),
 		Name:           name,
@@ -33,7 +38,51 @@ func MapParticipant(p *gmproto.Participant) Participant {
 		Phone:          p.GetID().GetNumber(),
 		FormattedPhone: p.GetFormattedNumber(),
 		AvatarHex:      p.GetAvatarHexColor(),
+		ContactID:      contactID,
+		AvatarURL:      avatarURL,
 		IsMe:           p.GetIsMe(),
+	}
+}
+
+// MapContact converts a gmproto.Contact into a normalized Contact DTO.
+func MapContact(c *gmproto.Contact) Contact {
+	if c == nil {
+		return Contact{}
+	}
+	contactID := strings.TrimSpace(c.GetContactID())
+	avatarURL := ""
+	if contactID != "" {
+		avatarURL = "/v1/contacts/" + url.PathEscape(contactID) + "/avatar"
+	}
+	num := c.GetNumber()
+	phone := ""
+	formatted := ""
+	if num != nil {
+		phone = strings.TrimSpace(num.GetNumber())
+		if phone == "" {
+			phone = strings.TrimSpace(num.GetNumber2())
+		}
+		formatted = strings.TrimSpace(num.GetFormattedNumber())
+	}
+	name := strings.TrimSpace(c.GetName())
+	if name == "" {
+		name = strings.TrimSpace(c.GetNameAgain())
+	}
+	id := contactID
+	if id == "" {
+		id = c.GetParticipantID()
+	}
+	if id == "" {
+		id = phone
+	}
+	return Contact{
+		ID:             id,
+		ParticipantID:  c.GetParticipantID(),
+		Name:           name,
+		Phone:          phone,
+		FormattedPhone: formatted,
+		AvatarHex:      c.GetAvatarHexColor(),
+		AvatarURL:      avatarURL,
 	}
 }
 

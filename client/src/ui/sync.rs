@@ -28,6 +28,16 @@ impl MessagesApp {
                     match conv_res {
                         Ok(list) => {
                             let first_id = list.first().map(|c| c.id.clone());
+                            for conv in &list {
+                                let avatar_url = conv.resolved_avatar_url();
+                                if !avatar_url.is_empty() {
+                                    app.ensure_media_url(
+                                        avatar_url.to_owned(),
+                                        "image/jpeg".to_owned(),
+                                        cx,
+                                    );
+                                }
+                            }
                             app.conversations = list;
                             if app.selected_id.is_none()
                                 && let Some(id) = first_id

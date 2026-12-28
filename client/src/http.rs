@@ -7,8 +7,8 @@ use anyhow::Context;
 use serde::Serialize;
 
 use crate::api::{
-    Conversation, ConversationsResponse, DaemonEvent, Health, LinkPreview, Message,
-    MessagesResponse, SendMessageResult,
+    Contact, ContactsResponse, Conversation, ConversationsResponse, DaemonEvent, Health,
+    LinkPreview, Message, MessagesResponse, SendMessageResult,
 };
 
 #[derive(Debug, Clone)]
@@ -167,6 +167,36 @@ impl DaemonClient {
             .context("read media body")?;
         Ok((content_type, bytes))
     }
+    pub fn list_contacts(&self, query: &str, refresh: bool) -> anyhow::Result<Vec<Contact>> {
+        let q = percent_encode_query(query);
+        let flag = if refresh { "1" } else { "0" };
+        let url = format!("{}/v1/contacts?q={q}&refresh={flag}", self.base_url);
+        let resp: ContactsResponse = self
+            .agent
+            .get(&url)
+            .call()
+            .context("GET /v1/contacts")?
+            .body_mut()
+            .read_json()
+            .context("decode /v1/contacts")?;
+        Ok(resp.contacts)
+    }
+
+    pub fn create_conversation(&self, phone_numbers: &[String]) -> anyhow::Result<Conversation> {
+        #[derive(Serialize)]
+        struct Body<'a> {
+            phone_numbers: &'a [String],
+        }
+        let url = format!("{}/v1/conversations", self.base_url);
+        self.agent
+            .post(&url)
+            .send_json(Body { phone_numbers })
+            .context("POST /v1/conversations")?
+            .body_mut()
+            .read_json()
+            .context("decode POST /v1/conversations")
+    }
+
     pub fn fetch_link_preview(&self, target_url: &str) -> anyhow::Result<LinkPreview> {
         let encoded = percent_encode_query(target_url);
         let url = format!("{}/v1/link-preview?url={encoded}", self.base_url);

@@ -38,7 +38,34 @@ pub struct Participant {
     #[serde(default)]
     pub avatar_hex: String,
     #[serde(default)]
+    pub contact_id: String,
+    #[serde(default)]
+    pub avatar_url: String,
+    #[serde(default)]
     pub is_me: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Contact {
+    pub id: String,
+    #[serde(default)]
+    pub participant_id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub phone: String,
+    #[serde(default)]
+    pub formatted_phone: String,
+    #[serde(default)]
+    pub avatar_hex: String,
+    #[serde(default)]
+    pub avatar_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ContactsResponse {
+    #[serde(default)]
+    pub contacts: Vec<Contact>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,6 +122,17 @@ impl Conversation {
             .iter()
             .find(|p| !p.is_me && !p.avatar_hex.is_empty())
             .map(|p| p.avatar_hex.as_str())
+            .unwrap_or("")
+    }
+
+    pub fn resolved_avatar_url(&self) -> &str {
+        if self.is_group {
+            return "";
+        }
+        self.participants
+            .iter()
+            .find(|p| !p.is_me && !p.avatar_url.is_empty())
+            .map(|p| p.avatar_url.as_str())
             .unwrap_or("")
     }
 }

@@ -26,7 +26,20 @@ type Participant struct {
 	Phone          string `json:"phone"`
 	FormattedPhone string `json:"formatted_phone"`
 	AvatarHex      string `json:"avatar_hex"`
+	ContactID      string `json:"contact_id,omitempty"`
+	AvatarURL      string `json:"avatar_url,omitempty"`
 	IsMe           bool   `json:"is_me"`
+}
+
+// Contact is a normalized phone contact exposed over HTTP.
+type Contact struct {
+	ID             string `json:"id"`
+	ParticipantID  string `json:"participant_id,omitempty"`
+	Name           string `json:"name"`
+	Phone          string `json:"phone"`
+	FormattedPhone string `json:"formatted_phone"`
+	AvatarHex      string `json:"avatar_hex"`
+	AvatarURL      string `json:"avatar_url,omitempty"`
 }
 
 // Message is the normalized message DTO exposed over HTTP/SSE.

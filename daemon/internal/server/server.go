@@ -27,6 +27,9 @@ type Backend interface {
 	MarkRead(ctx context.Context, convID, messageID string) error
 	GetMedia(ctx context.Context, mediaID string) (mimeType, fileName string, data []byte, err error)
 	GetLinkPreview(ctx context.Context, rawURL string) (api.LinkPreview, error)
+	ListContacts(ctx context.Context, query string, refresh bool) ([]api.Contact, error)
+	GetContactAvatar(ctx context.Context, contactID string) (mimeType string, data []byte, err error)
+	GetOrCreateConversation(ctx context.Context, phoneNumbers []string) (api.Conversation, error)
 }
 
 type Server struct {
@@ -42,6 +45,9 @@ func New(backend Backend) *Server {
 	s.mux.HandleFunc("GET /v1/health", s.handleHealth)
 	s.mux.HandleFunc("POST /v1/session/takeover", s.handleTakeover)
 	s.mux.HandleFunc("GET /v1/conversations", s.handleListConversations)
+	s.mux.HandleFunc("POST /v1/conversations", s.handleCreateConversation)
+	s.mux.HandleFunc("GET /v1/contacts", s.handleListContacts)
+	s.mux.HandleFunc("GET /v1/contacts/{contactID}/avatar", s.handleGetContactAvatar)
 	s.mux.HandleFunc("GET /v1/conversations/{id}/messages", s.handleFetchMessages)
 	s.mux.HandleFunc("POST /v1/conversations/{id}/messages", s.handleSendMessage)
 	s.mux.HandleFunc("POST /v1/conversations/{id}/read", s.handleMarkRead)
@@ -240,6 +246,63 @@ func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, preview)
+}
+
+type createConversationBody struct {
+	PhoneNumbers []string `json:"phone_numbers"`
+}
+
+func (s *Server) handleCreateConversation(w http.ResponseWriter, r *http.Request) {
+	var body createConversationBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if len(body.PhoneNumbers) == 0 {
+		writeError(w, http.StatusBadRequest, "phone_numbers must not be empty")
+		return
+	}
+	conv, err := s.backend.GetOrCreateConversation(r.Context(), body.PhoneNumbers)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, conv)
+}
+
+func (s *Server) handleListContacts(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query().Get("q")
+	refresh := r.URL.Query().Get("refresh") == "1" || r.URL.Query().Get("refresh") == "true"
+	contacts, err := s.backend.ListContacts(r.Context(), query, refresh)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if contacts == nil {
+		contacts = []api.Contact{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"contacts": contacts})
+}
+
+func (s *Server) handleGetContactAvatar(w http.ResponseWriter, r *http.Request) {
+	contactID := r.PathValue("contactID")
+	if contactID == "" {
+		writeError(w, http.StatusBadRequest, "missing contact id")
+		return
+	}
+	mimeType, data, err := s.backend.GetContactAvatar(r.Context(), contactID)
+	if errors.Is(err, os.ErrNotExist) {
+		writeError(w, http.StatusNotFound, "avatar not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", mimeType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {

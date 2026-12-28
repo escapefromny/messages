@@ -77,6 +77,18 @@ func (f *fakeBackend) GetMedia(_ context.Context, mediaID string) (string, strin
 func (f *fakeBackend) GetLinkPreview(_ context.Context, rawURL string) (api.LinkPreview, error) {
 	return api.LinkPreview{URL: rawURL, Title: "Example", SiteName: "example.com"}, nil
 }
+func (f *fakeBackend) ListContacts(_ context.Context, query string, _ bool) ([]api.Contact, error) {
+	return []api.Contact{{ID: "ct1", Name: "Alice", Phone: "+15035551234", AvatarURL: "/v1/contacts/ct1/avatar"}}, nil
+}
+func (f *fakeBackend) GetContactAvatar(_ context.Context, contactID string) (string, []byte, error) {
+	if contactID == "ct1" {
+		return "image/png", []byte("avatarbytes"), nil
+	}
+	return "", nil, os.ErrNotExist
+}
+func (f *fakeBackend) GetOrCreateConversation(_ context.Context, nums []string) (api.Conversation, error) {
+	return api.Conversation{ID: "c_new", Name: nums[0]}, nil
+}
 
 func TestHealthAndTakeover(t *testing.T) {
 	fb := &fakeBackend{status: bridge.Status{State: bridge.StateDisplaced, LatestSeq: 4}}

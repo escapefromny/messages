@@ -46,6 +46,13 @@ var schemaStatements = []string{
 		data_json TEXT NOT NULL,
 		fetched_at_ms INTEGER NOT NULL
 	);`,
+	`CREATE TABLE IF NOT EXISTS contacts (
+		id TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		phone TEXT NOT NULL,
+		data_json TEXT NOT NULL,
+		updated_at_ms INTEGER NOT NULL
+	);`,
 }
 
 func applyMigrations(db *sql.DB) error {

@@ -1,16 +1,16 @@
 //! Left sidebar rendering the conversation list.
 
 use gpui::{
-    Context, Corners, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement,
-    Pixels, SharedString, StatefulInteractiveElement, Styled, Window, div,
-    prelude::FluentBuilder, px,
+    Context, Corners, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ObjectFit,
+    ParentElement, Pixels, SharedString, StatefulInteractiveElement, Styled, StyledImage, Window,
+    div, img, prelude::FluentBuilder, px,
 };
 
 use gpui_component::skeleton::Skeleton;
 
 use crate::api::Conversation;
 use crate::title_bar;
-use crate::ui::MessagesApp;
+use crate::ui::{MediaState, MessagesApp};
 use crate::ui::format::{avatar_fg, format_sidebar_time, initials, parse_hex_color};
 
 pub fn render_sidebar(
@@ -132,7 +132,17 @@ fn render_row(
         p.sidebar_bg
     };
     let avatar_bg = parse_hex_color(conv.resolved_avatar_hex(), p.accent_bg);
+    let avatar_url = conv.resolved_avatar_url();
+    let avatar_img = (!avatar_url.is_empty())
+        .then(|| match app.media.get(avatar_url) {
+            Some(MediaState::Ready(image)) => Some((avatar_url.to_owned(), image.clone())),
+            _ => None,
+        })
+        .flatten();
     let conv_id = conv.id.clone();
+
+    let avatar_id = SharedString::from(format!("avatar-{conv_id}"));
+    let conv_id_click = conv_id.clone();
 
     div()
         .id(SharedString::from(format!("conv-{conv_id}")))
@@ -153,9 +163,18 @@ fn render_row(
         })
         .cursor_pointer()
         .on_click(cx.listener(move |this, _, _, cx| {
-            this.select_conversation(conv_id.clone(), cx);
+            this.select_conversation(conv_id_click.clone(), cx);
         }))
-        .child(
+        .child(if let Some((_, image)) = avatar_img {
+            img(image)
+                .id(avatar_id)
+                .w(px(36.0))
+                .h(px(36.0))
+                .rounded_full()
+                .flex_shrink_0()
+                .object_fit(ObjectFit::Cover)
+                .into_any_element()
+        } else {
             div()
                 .w(px(36.0))
                 .h(px(36.0))
@@ -168,8 +187,9 @@ fn render_row(
                 .text_color(avatar_fg(avatar_bg))
                 .text_size(px(13.0))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child(initials(conv.display_name())),
-        )
+                .child(initials(conv.display_name()))
+                .into_any_element()
+        })
         .child(
             div()
                 .flex_1()
