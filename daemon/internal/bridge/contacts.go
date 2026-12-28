@@ -194,8 +194,9 @@ func (b *Bridge) GetOrCreateConversation(ctx context.Context, phoneNumbers []str
 			continue
 		}
 		numbers = append(numbers, &gmproto.ContactNumber{
-			MysteriousInt: 7,
+			MysteriousInt: 2,
 			Number:        num,
+			Number2:       num,
 		})
 	}
 	if len(numbers) == 0 {
@@ -206,11 +207,18 @@ func (b *Bridge) GetOrCreateConversation(ctx context.Context, phoneNumbers []str
 	}
 	groupName = strings.TrimSpace(groupName)
 	if len(numbers) > 1 && groupName != "" {
-		create := true
-		req.CreateRCSGroup = &create
 		req.RCSGroupName = &groupName
 	}
 	resp, err := cli.GetOrCreateConversation(ctx, req)
+	if err == nil && resp.GetStatus() == gmproto.GetOrCreateConversationResponse_CREATE_RCS {
+		if req.RCSGroupName == nil {
+			empty := ""
+			req.RCSGroupName = &empty
+		}
+		create := true
+		req.CreateRCSGroup = &create
+		resp, err = cli.GetOrCreateConversation(ctx, req)
+	}
 	if err != nil {
 		return api.Conversation{}, fmt.Errorf("get or create conversation: %w", err)
 	}

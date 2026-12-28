@@ -119,7 +119,8 @@ func (b *Bridge) Connect(ctx context.Context, ad *libgm.AuthData) error {
 	b.mu.Unlock()
 	b.setState(StateConnecting, "")
 
-	cli := libgm.NewClient(ad, nil, b.log.With().Str("component", "libgm").Logger(), exhttp.ClientSettings{})
+	libgmLog := b.log.With().Str("component", "libgm").Logger().Level(zerolog.WarnLevel)
+	cli := libgm.NewClient(ad, nil, libgmLog, exhttp.ClientSettings{})
 	cli.SetEventHandler(b.handleEvent)
 	b.mu.Lock()
 	b.client = cli
