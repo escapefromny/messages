@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -152,6 +153,34 @@ func (b *Bridge) SendTextMessage(ctx context.Context, convID, text, replyToID st
 		Str("status", resp.GetStatus().String()).
 		Str("tmp_id", tmpID).
 		Msg("SendMessage response")
+	if resp.GetStatus() == gmproto.SendMessageResponse_FAILURE_3 || resp.GetStatus() == gmproto.SendMessageResponse_FAILURE_2 {
+		_, _ = cli.GetConversationType(ctx, convID)
+		select {
+		case <-ctx.Done():
+			return SendMessageResult{}, ctx.Err()
+		case <-time.After(1500 * time.Millisecond):
+		}
+		retryTmpID := uuid.NewString()
+		req.TmpID = retryTmpID
+		req.ForceRCS = conv.GetType() == gmproto.ConversationType_RCS
+		req.MessagePayload.TmpID = retryTmpID
+		req.MessagePayload.TmpID2 = retryTmpID
+		req.MessagePayload.MessagePayloadContent = &gmproto.MessagePayloadContent{
+			MessageContent: &gmproto.MessageContent{Content: text},
+		}
+		resp, err = cli.SendMessage(ctx, req)
+		if err != nil {
+			b.log.Error().Err(err).Str("conv_id", convID).Msg("SendMessage retry failed")
+			return SendMessageResult{}, err
+		}
+		tmpID = retryTmpID
+		b.log.Info().
+			Str("conv_id", convID).
+			Bool("force_rcs", req.ForceRCS).
+			Str("status", resp.GetStatus().String()).
+			Str("tmp_id", tmpID).
+			Msg("SendMessage retry response")
+	}
 	if resp.GetStatus() != gmproto.SendMessageResponse_SUCCESS {
 		return SendMessageResult{TmpID: tmpID, Status: resp.GetStatus().String()}, fmt.Errorf("phone rejected message: %s", resp.GetStatus().String())
 	}

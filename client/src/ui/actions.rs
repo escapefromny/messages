@@ -93,22 +93,31 @@ impl MessagesApp {
         let client = self.client.clone();
         let (tx, rx) = async_channel::bounded(1);
         let id = conv_id.clone();
+        let sent_text = text.clone();
         std::thread::spawn(move || {
             let res = client.send_message(&id, &text, reply_to_id.as_deref());
             let _ = tx.send_blocking((id, res));
         });
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             if let Ok((id, res)) = rx.recv().await {
-                let _ = this.update(cx, |app, cx| {
+                let _ = this.update_in(cx, |app, window, cx| {
                     match res {
                         Ok(_) => {
                             let now = Instant::now();
                             app.fast_poll_until = Some(now + Duration::from_secs(10));
                             app.last_poll_at = now;
+                            app.error_banner = None;
                             app.spawn_fetch_messages(id, true, cx);
                             app.spawn_refresh(cx);
                         }
-                        Err(err) => app.error_banner = Some(format!("Send failed: {err}")),
+                        Err(err) => {
+                            if app.composer.read(cx).value().trim().is_empty() {
+                                app.composer.update(cx, |input, cx| {
+                                    input.set_value(&sent_text, window, cx);
+                                });
+                            }
+                            app.error_banner = Some(format!("Send failed: {err}"));
+                        }
                     }
                     cx.notify();
                 });

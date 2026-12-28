@@ -226,6 +226,11 @@ func (b *Bridge) GetOrCreateConversation(ctx context.Context, phoneNumbers []str
 		return api.Conversation{}, errors.New("phone returned empty conversation")
 	}
 	mapped := api.MapConversation(resp.GetConversation())
+	if len(numbers) > 1 && mapped.ID != "" {
+		if _, err := cli.GetConversationType(ctx, mapped.ID); err != nil {
+			b.log.Warn().Err(err).Str("conv_id", mapped.ID).Msg("GetConversationType after group create failed")
+		}
+	}
 	b.persistConversation(mapped)
 	return mapped, nil
 }
