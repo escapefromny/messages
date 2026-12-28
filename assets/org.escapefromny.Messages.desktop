@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Messages
+Comment=Native SMS and RCS client for Google Messages
+Exec=efny-messages
+Icon=org.escapefromny.Messages
+Terminal=false
+Categories=Network;InstantMessaging;Chat;
+Keywords=sms;rcs;messages;text;chat;
+StartupWMClass=org.escapefromny.Messages
