@@ -49,6 +49,7 @@ type Message struct {
 	SenderID       string       `json:"sender_id"`
 	SenderName     string       `json:"sender_name"`
 	FromMe         bool         `json:"from_me"`
+	IsSystem       bool         `json:"is_system,omitempty"`
 	Text           string       `json:"text"`
 	TimestampMs    int64        `json:"timestamp_ms"`
 	Status         string       `json:"status"`

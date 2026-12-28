@@ -177,6 +177,8 @@ pub struct Message {
     #[serde(default)]
     pub from_me: bool,
     #[serde(default)]
+    pub is_system: bool,
+    #[serde(default)]
     pub text: String,
     #[serde(default)]
     pub timestamp_ms: i64,

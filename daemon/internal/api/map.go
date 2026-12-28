@@ -142,7 +142,8 @@ func MapMessage(m *gmproto.Message) Message {
 		}
 	}
 
-	fromMe := sender.GetIsMe() || isOutgoingStatus(statusType)
+	isSystem := statusType >= gmproto.MessageStatusType_TOMBSTONE_PARTICIPANT_JOINED
+	fromMe := !isSystem && (sender.GetIsMe() || isOutgoingStatus(statusType))
 
 	var textParts []string
 	var attachments []Attachment
@@ -194,6 +195,7 @@ func MapMessage(m *gmproto.Message) Message {
 		SenderID:       senderID,
 		SenderName:     senderName,
 		FromMe:         fromMe,
+		IsSystem:       isSystem,
 		Text:           strings.Join(textParts, "\n"),
 		TimestampMs:    m.GetTimestamp() / 1000,
 		Status:         MapStatus(statusType),

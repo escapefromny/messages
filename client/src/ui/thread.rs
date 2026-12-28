@@ -228,6 +228,22 @@ fn render_messages(
             );
         }
         prev_ts_ms = Some(msg.timestamp_ms);
+        if msg.is_system {
+            if !msg.text.is_empty() {
+                items.push(
+                    div()
+                        .w_full()
+                        .py(px(6.0))
+                        .flex()
+                        .justify_center()
+                        .text_size(px(12.5))
+                        .text_color(p.muted_fg)
+                        .child(msg.text.clone())
+                        .into_any_element(),
+                );
+            }
+            continue;
+        }
         let is_last = idx + 1 == total;
         items.push(render_bubble(app, msg, is_group, is_last, cx).into_any_element());
     }
