@@ -48,12 +48,17 @@ impl MessagesApp {
             if let Ok((health_res, conv_res)) = rx.recv().await {
                 let _ = this.update(cx, |app, cx| {
                     app.loading = false;
+                    let health_ok = health_res.is_ok();
+                    let conv_ok = conv_res.is_ok();
                     match health_res {
                         Ok(h) => app.health = h,
                         Err(err) => app.error_banner = Some(format!("Daemon unreachable: {err}")),
                     }
                     match conv_res {
                         Ok(list) => {
+                            if health_ok && conv_ok {
+                                app.error_banner = None;
+                            }
                             let first_id = list.first().map(|c| c.id.clone());
                             for conv in &list {
                                 let avatar_url = conv.resolved_avatar_url();
