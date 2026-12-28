@@ -98,17 +98,21 @@ func (b *Bridge) SendTextMessage(ctx context.Context, convID, text, replyToID st
 	if err != nil {
 		return SendMessageResult{}, fmt.Errorf("load conversation: %w", err)
 	}
-	outgoingID := ""
-	for _, p := range conv.GetParticipants() {
-		if p.GetIsMe() {
-			outgoingID = p.GetID().GetParticipantID()
-			break
+	outgoingID := conv.GetDefaultOutgoingID()
+	if outgoingID == "" {
+		for _, p := range conv.GetParticipants() {
+			if p.GetIsMe() {
+				outgoingID = p.GetID().GetParticipantID()
+				break
+			}
 		}
 	}
 	tmpID := "tmp_" + uuid.NewString()
 	req := &gmproto.SendMessageRequest{
 		ConversationID: convID,
 		TmpID:          tmpID,
+		SIMPayload:     conv.GetSimCard().GetSIMData().GetSIMPayload(),
+		ForceRCS:       conv.GetType() == gmproto.ConversationType_RCS,
 		MessagePayload: &gmproto.MessagePayload{
 			TmpID:          tmpID,
 			TmpID2:         tmpID,
