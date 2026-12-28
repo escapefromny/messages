@@ -56,7 +56,7 @@ pub fn render_sidebar(
         filter_contacts(&app.contacts, &search_q)
             .into_iter()
             .take(12)
-            .map(|c| render_contact_row(app, c, "sb", cx))
+            .map(|c| render_contact_row(app, c, "sb", false, cx))
             .collect()
     } else {
         Vec::new()
@@ -303,31 +303,13 @@ fn render_row(
         .on_click(cx.listener(move |this, _, _, cx| {
             this.select_conversation(conv_id_click.clone(), cx);
         }))
-        .child(if let Some((_, image)) = avatar_img {
-            img(image)
-                .id(avatar_id)
-                .w(px(36.0))
-                .h(px(36.0))
-                .rounded_full()
-                .flex_shrink_0()
-                .object_fit(ObjectFit::Cover)
-                .into_any_element()
-        } else {
-            div()
-                .w(px(36.0))
-                .h(px(36.0))
-                .rounded_full()
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(avatar_bg)
-                .text_color(avatar_fg(avatar_bg))
-                .text_size(px(13.0))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child(initials(conv.display_name()))
-                .into_any_element()
-        })
+        .child(render_conv_avatar(
+            app,
+            conv,
+            avatar_bg,
+            avatar_id,
+            avatar_img.map(|(_, img)| img),
+        ))
         .child(
             div()
                 .flex_1()
@@ -381,4 +363,98 @@ fn render_row(
                         }),
                 ),
         )
+}
+
+
+fn render_conv_avatar(
+    app: &MessagesApp,
+    conv: &Conversation,
+    avatar_bg: gpui::Hsla,
+    avatar_id: SharedString,
+    single_img: Option<std::sync::Arc<gpui::Image>>,
+) -> gpui::AnyElement {
+    let p = &app.appearance.palette;
+    if conv.is_group {
+        let others: Vec<_> = conv
+            .participants
+            .iter()
+            .filter(|pt| !pt.is_me)
+            .take(2)
+            .collect();
+        if others.len() == 2 {
+            let mini = |idx: usize, pt: &crate::api::Participant| -> gpui::AnyElement {
+                let bg = parse_hex_color(&pt.avatar_hex, p.accent_bg);
+                let cached = (!pt.avatar_url.is_empty())
+                    .then(|| match app.media.get(&pt.avatar_url) {
+                        Some(MediaState::Ready(img)) => Some(img.clone()),
+                        _ => None,
+                    })
+                    .flatten();
+                if let Some(image) = cached {
+                    img(image)
+                        .id(SharedString::from(format!("grp-av-{}-{idx}", conv.id)))
+                        .w(px(24.0))
+                        .h(px(24.0))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(p.sidebar_bg)
+                        .object_fit(ObjectFit::Cover)
+                        .into_any_element()
+                } else {
+                    div()
+                        .w(px(24.0))
+                        .h(px(24.0))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(p.sidebar_bg)
+                        .bg(bg)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(9.5))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(avatar_fg(bg))
+                        .child(initials(if pt.name.is_empty() {
+                            &pt.phone
+                        } else {
+                            &pt.name
+                        }))
+                        .into_any_element()
+                }
+            };
+            return div()
+                .relative()
+                .w(px(36.0))
+                .h(px(36.0))
+                .flex_shrink_0()
+                .child(div().absolute().top_0().right_0().child(mini(0, others[0])))
+                .child(div().absolute().bottom_0().left_0().child(mini(1, others[1])))
+                .into_any_element();
+        }
+    }
+    if let Some(image) = single_img {
+        img(image)
+            .id(avatar_id)
+            .w(px(36.0))
+            .h(px(36.0))
+            .rounded_full()
+            .flex_shrink_0()
+            .object_fit(ObjectFit::Cover)
+            .into_any_element()
+    } else {
+        div()
+            .w(px(36.0))
+            .h(px(36.0))
+            .rounded_full()
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(avatar_bg)
+            .text_color(avatar_fg(avatar_bg))
+            .text_size(px(13.0))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .child(initials(conv.display_name()))
+            .into_any_element()
+    }
 }

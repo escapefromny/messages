@@ -259,10 +259,13 @@ impl MessagesApp {
     pub(crate) fn start_new_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.composing_new = true;
         self.show_contact_picker = false;
+        self.draft_recipients.clear();
         self.context_menu = None;
         self.selected_message_id = None;
         self.replying_to = None;
         self.to_input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.group_name_input
             .update(cx, |input, cx| input.set_value("", window, cx));
         let handle = self.to_input.read(cx).focus_handle(cx).clone();
         handle.focus(window, cx);
@@ -272,18 +275,108 @@ impl MessagesApp {
         cx.notify();
     }
 
-    pub(crate) fn submit_to_input(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn add_draft_recipient(
+        &mut self,
+        name: String,
+        phone: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let phone = phone.trim().to_owned();
+        if phone.is_empty() {
+            return;
+        }
+        let digits = crate::ui::new_message::only_digits(&phone);
+        let already_added = self.draft_recipients.iter().any(|r| {
+            !digits.is_empty() && crate::ui::new_message::only_digits(&r.phone) == digits
+        });
+        if !already_added {
+            let label = if name.trim().is_empty() {
+                phone.clone()
+            } else {
+                name
+            };
+            self.draft_recipients
+                .push(crate::ui::DraftRecipient { name: label, phone });
+        }
+        self.show_contact_picker = false;
+        self.to_input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        let handle = self.to_input.read(cx).focus_handle(cx).clone();
+        handle.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn remove_draft_recipient(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index < self.draft_recipients.len() {
+            self.draft_recipients.remove(index);
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn submit_to_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.to_input.read(cx).value().trim().to_owned();
         if query.is_empty() {
+            if !self.draft_recipients.is_empty() {
+                self.create_draft_conversation(cx);
+            }
             return;
         }
         let matches = crate::ui::new_message::filter_contacts(&self.contacts, &query);
         if let Some(first) = matches.first() {
+            let name = first.name.clone();
             let phone = first.phone.clone();
-            self.start_conversation_with_phone(phone, cx);
+            self.add_draft_recipient(name, phone, window, cx);
         } else if crate::ui::new_message::only_digits(&query).len() >= 7 {
-            self.start_conversation_with_phone(query, cx);
+            self.add_draft_recipient(query.clone(), query, window, cx);
         }
+    }
+
+    pub(crate) fn create_draft_conversation(&mut self, cx: &mut Context<Self>) {
+        if self.draft_recipients.is_empty() {
+            return;
+        }
+        let phones: Vec<String> = self
+            .draft_recipients
+            .iter()
+            .map(|r| r.phone.clone())
+            .collect();
+        let group_name = (phones.len() > 1)
+            .then(|| self.group_name_input.read(cx).value().trim().to_owned())
+            .filter(|s| !s.is_empty());
+        self.draft_recipients.clear();
+        self.composing_new = false;
+        self.show_contact_picker = false;
+        cx.notify();
+
+        let client = self.client.clone();
+        let (tx, rx) = async_channel::bounded(1);
+        std::thread::spawn(move || {
+            let res = client.create_conversation(&phones, group_name.as_deref());
+            let _ = tx.send_blocking(res);
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(res) = rx.recv().await {
+                let _ = this.update(cx, |app, cx| {
+                    match res {
+                        Ok(conv) => {
+                            let id = conv.id.clone();
+                            if !app.conversations.iter().any(|c| c.id == id) {
+                                app.conversations.insert(0, conv);
+                            }
+                            app.select_conversation(id, cx);
+                            app.spawn_refresh(cx);
+                        }
+                        Err(err) => {
+                            app.error_banner =
+                                Some(format!("Failed to start conversation: {err}"));
+                        }
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
     }
 
     pub(crate) fn start_conversation_with_phone(
@@ -302,7 +395,7 @@ impl MessagesApp {
         let client = self.client.clone();
         let (tx, rx) = async_channel::bounded(1);
         std::thread::spawn(move || {
-            let res = client.create_conversation(&[phone]);
+            let res = client.create_conversation(&[phone], None);
             let _ = tx.send_blocking(res);
         });
         cx.spawn(async move |this, cx| {

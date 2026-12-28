@@ -36,6 +36,12 @@ pub(crate) enum MediaState {
     Failed,
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct DraftRecipient {
+    pub(crate) name: String,
+    pub(crate) phone: String,
+}
+
 #[derive(Clone)]
 pub(crate) enum LinkPreviewState {
     Loading,
@@ -54,6 +60,8 @@ pub struct MessagesApp {
     pub(crate) show_contact_picker: bool,
     pub(crate) search_input: Entity<InputState>,
     pub(crate) to_input: Entity<InputState>,
+    pub(crate) group_name_input: Entity<InputState>,
+    pub(crate) draft_recipients: Vec<DraftRecipient>,
     pub(crate) messages: HashMap<String, Vec<Message>>,
     pub(crate) media: HashMap<String, MediaState>,
     pub(crate) link_previews: HashMap<String, LinkPreviewState>,
@@ -124,6 +132,8 @@ impl MessagesApp {
             }
         })
         .detach();
+        let group_name_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Group name (optional)"));
         let client = DaemonClient::new(daemon_url.clone());
 
         let app = Self {
@@ -137,6 +147,8 @@ impl MessagesApp {
             show_contact_picker: false,
             search_input,
             to_input,
+            group_name_input,
+            draft_recipients: Vec::new(),
             messages: HashMap::new(),
             media: HashMap::new(),
             link_previews: HashMap::new(),
@@ -285,6 +297,11 @@ impl MessagesApp {
         if self.composer.read(cx).focus_handle(cx).is_focused(window)
             || self.search_input.read(cx).focus_handle(cx).is_focused(window)
             || self.to_input.read(cx).focus_handle(cx).is_focused(window)
+            || self
+                .group_name_input
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
         {
             return;
         }

@@ -182,7 +182,7 @@ func trimAvatarFringe(mime string, raw []byte) (string, []byte) {
 	}
 }
 
-func (b *Bridge) GetOrCreateConversation(ctx context.Context, phoneNumbers []string) (api.Conversation, error) {
+func (b *Bridge) GetOrCreateConversation(ctx context.Context, phoneNumbers []string, groupName string) (api.Conversation, error) {
 	cli, err := b.requireClient()
 	if err != nil {
 		return api.Conversation{}, err
@@ -201,9 +201,16 @@ func (b *Bridge) GetOrCreateConversation(ctx context.Context, phoneNumbers []str
 	if len(numbers) == 0 {
 		return api.Conversation{}, errors.New("at least one phone number is required")
 	}
-	resp, err := cli.GetOrCreateConversation(ctx, &gmproto.GetOrCreateConversationRequest{
+	req := &gmproto.GetOrCreateConversationRequest{
 		Numbers: numbers,
-	})
+	}
+	groupName = strings.TrimSpace(groupName)
+	if len(numbers) > 1 && groupName != "" {
+		create := true
+		req.CreateRCSGroup = &create
+		req.RCSGroupName = &groupName
+	}
+	resp, err := cli.GetOrCreateConversation(ctx, req)
 	if err != nil {
 		return api.Conversation{}, fmt.Errorf("get or create conversation: %w", err)
 	}

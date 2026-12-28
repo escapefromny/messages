@@ -1,4 +1,4 @@
-//! New Message pane (`To:` field with live contact autocomplete + `+` contact picker).
+//! New Message pane: multi-recipient `To:` chips, optional group name, autocomplete, `+` picker.
 
 use gpui::{
     AnyElement, Context, Corners, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
@@ -45,6 +45,42 @@ pub fn render_new_message_pane(
     let matches = filter_contacts(&app.contacts, &trimmed);
     let show_autocomplete = !trimmed.is_empty();
     let show_picker = app.show_contact_picker;
+    let has_recipients = !app.draft_recipients.is_empty();
+    let is_group_draft = app.draft_recipients.len() > 1;
+
+    let chips: Vec<AnyElement> = app
+        .draft_recipients
+        .iter()
+        .enumerate()
+        .map(|(idx, r)| {
+            let label = r.name.clone();
+            div()
+                .px(px(8.0))
+                .py(px(2.0))
+                .rounded_full()
+                .bg(p.accent_bg.opacity(0.22))
+                .flex()
+                .items_center()
+                .gap(px(5.0))
+                .text_size(px(12.5))
+                .text_color(p.view_fg)
+                .child(label)
+                .child(
+                    div()
+                        .id(SharedString::from(format!("rm-chip-{idx}")))
+                        .text_size(px(12.5))
+                        .text_color(p.muted_fg)
+                        .cursor_pointer()
+                        .hover(|s| s.text_color(p.window_fg))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.remove_draft_recipient(idx, cx);
+                        }))
+                        .child("×"),
+                )
+                .into_any_element()
+        })
+        .collect();
 
     div()
         .flex_1()
@@ -57,8 +93,9 @@ pub fn render_new_message_pane(
         .bg(p.view_bg)
         .child(
             div()
-                .h(title_bar::HEIGHT)
+                .min_h(title_bar::HEIGHT)
                 .px(px(16.0))
+                .py(px(6.0))
                 .flex()
                 .items_center()
                 .gap(px(8.0))
@@ -73,25 +110,44 @@ pub fn render_new_message_pane(
                         window.start_window_move();
                     }
                 })
-                .child(
-                    div()
-                        .text_size(px(13.5))
-                        .text_color(p.muted_fg)
-                        .child("To:"),
-                )
+                .child(div().text_size(px(13.5)).text_color(p.muted_fg).child("To:"))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                            cx.stop_propagation();
-                        })
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(6.0))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .children(chips)
                         .child(
-                            Input::new(&app.to_input)
-                                .appearance(false)
-                                .bordered(false),
+                            div().flex_1().min_w(px(120.0)).child(
+                                Input::new(&app.to_input)
+                                    .appearance(false)
+                                    .bordered(false),
+                            ),
                         ),
                 )
+                .when(has_recipients, |el| {
+                    el.child(
+                        div()
+                            .id("start-convo-btn")
+                            .px(px(12.0))
+                            .py(px(5.0))
+                            .rounded(px(6.0))
+                            .bg(p.accent_bg)
+                            .text_color(p.accent_fg)
+                            .text_size(px(12.5))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .cursor_pointer()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.create_draft_conversation(cx);
+                            }))
+                            .child("Start"),
+                    )
+                })
                 .child(
                     div()
                         .id("contact-picker-toggle")
@@ -112,9 +168,7 @@ pub fn render_new_message_pane(
                         })
                         .cursor_pointer()
                         .hover(|s| s.bg(p.card_hover).text_color(p.window_fg))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                            cx.stop_propagation();
-                        })
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.show_contact_picker = !this.show_contact_picker;
                             cx.notify();
@@ -122,6 +176,21 @@ pub fn render_new_message_pane(
                         .child("+"),
                 ),
         )
+        .when(is_group_draft, |el| {
+            el.child(
+                div()
+                    .px(px(16.0))
+                    .py(px(6.0))
+                    .bg(p.headerbar_bg)
+                    .border_b_1()
+                    .border_color(p.headerbar_border)
+                    .child(
+                        Input::new(&app.group_name_input)
+                            .appearance(false)
+                            .bordered(false),
+                    ),
+            )
+        })
         .child(
             div()
                 .relative()
@@ -144,7 +213,7 @@ fn render_dropdown(
 ) -> AnyElement {
     let p = &app.appearance.palette;
     let digits = only_digits(raw_query);
-    let can_send_raw = matches.is_empty() && digits.len() >= 7;
+    let can_add_raw = matches.is_empty() && digits.len() >= 7;
     let raw_target = raw_query.to_owned();
 
     div()
@@ -166,9 +235,9 @@ fn render_dropdown(
         .children(
             matches
                 .iter()
-                .map(|c| render_contact_row(app, c, "ac", cx)),
+                .map(|c| render_contact_row(app, c, "ac", true, cx)),
         )
-        .when(can_send_raw, |el| {
+        .when(can_add_raw, |el| {
             el.child(
                 div()
                     .id("to-raw-number")
@@ -179,13 +248,13 @@ fn render_dropdown(
                     .hover(|s| s.bg(p.card_hover))
                     .text_size(px(13.0))
                     .text_color(p.accent_bg)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.start_conversation_with_phone(raw_target.clone(), cx);
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.add_draft_recipient(raw_target.clone(), raw_target.clone(), window, cx);
                     }))
-                    .child(format!("Message {raw_query}")),
+                    .child(format!("Add {raw_query}")),
             )
         })
-        .when(matches.is_empty() && !can_send_raw, |el| {
+        .when(matches.is_empty() && !can_add_raw, |el| {
             el.child(
                 div()
                     .px(px(10.0))
@@ -233,7 +302,7 @@ fn render_picker_popover(
             contacts
                 .iter()
                 .take(150)
-                .map(|c| render_contact_row(app, c, "pk", cx)),
+                .map(|c| render_contact_row(app, c, "pk", true, cx)),
         )
         .when(contacts.is_empty(), |el| {
             el.child(
@@ -252,6 +321,7 @@ pub fn render_contact_row(
     app: &MessagesApp,
     contact: &Contact,
     prefix: &str,
+    add_as_chip: bool,
     cx: &mut Context<MessagesApp>,
 ) -> AnyElement {
     let p = &app.appearance.palette;
@@ -268,6 +338,7 @@ pub fn render_contact_row(
         contact.phone.clone()
     };
     let phone = contact.phone.clone();
+    let name_for_chip = display.clone();
     let avatar_bg = parse_hex_color(&contact.avatar_hex, p.accent_bg);
     let avatar_img = (!contact.avatar_url.is_empty())
         .then(|| match app.media.get(&contact.avatar_url) {
@@ -289,8 +360,12 @@ pub fn render_contact_row(
         .gap(px(10.0))
         .cursor_pointer()
         .hover(|s| s.bg(p.card_hover))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.start_conversation_with_phone(phone.clone(), cx);
+        .on_click(cx.listener(move |this, _, window, cx| {
+            if add_as_chip {
+                this.add_draft_recipient(name_for_chip.clone(), phone.clone(), window, cx);
+            } else {
+                this.start_conversation_with_phone(phone.clone(), cx);
+            }
         }))
         .child(if let Some(image) = avatar_img {
             img(image)

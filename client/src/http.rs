@@ -182,15 +182,24 @@ impl DaemonClient {
         Ok(resp.contacts)
     }
 
-    pub fn create_conversation(&self, phone_numbers: &[String]) -> anyhow::Result<Conversation> {
+    pub fn create_conversation(
+        &self,
+        phone_numbers: &[String],
+        group_name: Option<&str>,
+    ) -> anyhow::Result<Conversation> {
         #[derive(Serialize)]
         struct Body<'a> {
             phone_numbers: &'a [String],
+            #[serde(skip_serializing_if = "Option::is_none")]
+            group_name: Option<&'a str>,
         }
         let url = format!("{}/v1/conversations", self.base_url);
         self.agent
             .post(&url)
-            .send_json(Body { phone_numbers })
+            .send_json(Body {
+                phone_numbers,
+                group_name,
+            })
             .context("POST /v1/conversations")?
             .body_mut()
             .read_json()

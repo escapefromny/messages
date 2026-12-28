@@ -11,7 +11,7 @@ use gpui_component::message::{
 
 use crate::api::Message;
 use crate::ui::context_menu;
-use crate::ui::format::format_clock_time;
+use crate::ui::format::{avatar_fg, format_clock_time, initials, parse_hex_color};
 use crate::ui::links;
 use crate::ui::{MediaState, MessagesApp};
 
@@ -123,7 +123,7 @@ pub fn render_bubble(
         || (msg.from_me && matches!(msg.status.as_str(), "sending" | "failed"));
     let has_reactions = !msg.reactions.is_empty();
     if !show_meta && !has_reactions {
-        return kit_msg;
+        return wrap_group_avatar(app, msg, is_group, kit_msg.into_any_element());
     }
 
     let footer_label = if msg.from_me && !msg.status.is_empty() && msg.status != "unknown" {
@@ -166,7 +166,63 @@ pub fn render_bubble(
                 )
             }),
     );
-    kit_msg.footer(footer)
+    wrap_group_avatar(app, msg, is_group, kit_msg.footer(footer).into_any_element())
+}
+
+fn wrap_group_avatar(
+    app: &MessagesApp,
+    msg: &Message,
+    is_group: bool,
+    content: gpui::AnyElement,
+) -> gpui::AnyElement {
+    if !is_group || msg.from_me {
+        return content;
+    }
+    let p = &app.appearance.palette;
+    let sender = app
+        .active_conversation()
+        .and_then(|c| c.participants.iter().find(|pt| pt.id == msg.sender_id));
+    let av_url = sender.map(|pt| pt.avatar_url.as_str()).unwrap_or("");
+    let av_hex = sender.map(|pt| pt.avatar_hex.as_str()).unwrap_or("");
+    let av_bg = parse_hex_color(av_hex, p.accent_bg);
+    let av_img = (!av_url.is_empty())
+        .then(|| match app.media.get(av_url) {
+            Some(MediaState::Ready(image)) => Some(image.clone()),
+            _ => None,
+        })
+        .flatten();
+    let avatar_el = if let Some(image) = av_img {
+        img(image)
+            .id(SharedString::from(format!("grp-msg-av-{}", msg.id)))
+            .w(px(26.0))
+            .h(px(26.0))
+            .rounded_full()
+            .flex_shrink_0()
+            .object_fit(ObjectFit::Cover)
+            .into_any_element()
+    } else {
+        div()
+            .w(px(26.0))
+            .h(px(26.0))
+            .rounded_full()
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(av_bg)
+            .text_color(avatar_fg(av_bg))
+            .text_size(px(10.0))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .child(initials(&msg.sender_name))
+            .into_any_element()
+    };
+    div()
+        .flex()
+        .items_end()
+        .gap(px(8.0))
+        .child(avatar_el)
+        .child(content)
+        .into_any_element()
 }
 
 fn render_reply_card(app: &MessagesApp, msg: &Message) -> impl IntoElement {

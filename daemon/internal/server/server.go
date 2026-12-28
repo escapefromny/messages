@@ -29,7 +29,7 @@ type Backend interface {
 	GetLinkPreview(ctx context.Context, rawURL string) (api.LinkPreview, error)
 	ListContacts(ctx context.Context, query string, refresh bool) ([]api.Contact, error)
 	GetContactAvatar(ctx context.Context, contactID string) (mimeType string, data []byte, err error)
-	GetOrCreateConversation(ctx context.Context, phoneNumbers []string) (api.Conversation, error)
+	GetOrCreateConversation(ctx context.Context, phoneNumbers []string, groupName string) (api.Conversation, error)
 }
 
 type Server struct {
@@ -250,6 +250,7 @@ func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
 
 type createConversationBody struct {
 	PhoneNumbers []string `json:"phone_numbers"`
+	GroupName    string   `json:"group_name,omitempty"`
 }
 
 func (s *Server) handleCreateConversation(w http.ResponseWriter, r *http.Request) {
@@ -262,7 +263,7 @@ func (s *Server) handleCreateConversation(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "phone_numbers must not be empty")
 		return
 	}
-	conv, err := s.backend.GetOrCreateConversation(r.Context(), body.PhoneNumbers)
+	conv, err := s.backend.GetOrCreateConversation(r.Context(), body.PhoneNumbers, body.GroupName)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return

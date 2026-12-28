@@ -61,13 +61,14 @@ impl MessagesApp {
                             }
                             let first_id = list.first().map(|c| c.id.clone());
                             for conv in &list {
-                                let avatar_url = conv.resolved_avatar_url();
-                                if !avatar_url.is_empty() {
-                                    app.ensure_media_url(
-                                        avatar_url.to_owned(),
-                                        "image/jpeg".to_owned(),
-                                        cx,
-                                    );
+                                for pt in &conv.participants {
+                                    if !pt.is_me && !pt.avatar_url.is_empty() {
+                                        app.ensure_media_url(
+                                            pt.avatar_url.clone(),
+                                            "image/jpeg".to_owned(),
+                                            cx,
+                                        );
+                                    }
                                 }
                             }
                             app.conversations = list;

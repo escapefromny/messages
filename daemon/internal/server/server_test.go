@@ -86,7 +86,7 @@ func (f *fakeBackend) GetContactAvatar(_ context.Context, contactID string) (str
 	}
 	return "", nil, os.ErrNotExist
 }
-func (f *fakeBackend) GetOrCreateConversation(_ context.Context, nums []string) (api.Conversation, error) {
+func (f *fakeBackend) GetOrCreateConversation(_ context.Context, nums []string, _ string) (api.Conversation, error) {
 	return api.Conversation{ID: "c_new", Name: nums[0]}, nil
 }
 
