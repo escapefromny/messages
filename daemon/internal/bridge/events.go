@@ -150,12 +150,17 @@ func (b *Bridge) handleEvent(raw any) {
 		b.setState(StateAuthExpired, fmt.Sprintf("%v", evt.Error))
 	case *events.BrowserActive:
 		b.setState(StateDisplaced, "Messages is open in another window")
+	case *gmproto.Settings:
+		for _, sim := range evt.GetSIMCards() {
+			b.recordSIM(sim)
+		}
 	case *gmproto.ConversationEvent:
 		convs := make([]api.Conversation, 0, len(evt.GetData()))
 		for _, c := range evt.GetData() {
 			if c == nil {
 				continue
 			}
+			b.recordSIM(c.GetSimCard())
 			mapped := api.MapConversation(c)
 			b.persistConversation(mapped)
 			convs = append(convs, mapped)

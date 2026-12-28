@@ -55,6 +55,7 @@ func (b *Bridge) ListConversations(ctx context.Context, count int64) ([]api.Conv
 		if c == nil {
 			continue
 		}
+		b.recordSIM(c.GetSimCard())
 		mapped := api.MapConversation(c)
 		b.persistConversation(mapped)
 		out = append(out, mapped)
@@ -98,6 +99,7 @@ func (b *Bridge) SendTextMessage(ctx context.Context, convID, text, replyToID st
 	if err != nil {
 		return SendMessageResult{}, fmt.Errorf("load conversation: %w", err)
 	}
+	b.recordSIM(conv.GetSimCard())
 	outgoingID := conv.GetDefaultOutgoingID()
 	if outgoingID == "" {
 		for _, p := range conv.GetParticipants() {
@@ -107,12 +109,15 @@ func (b *Bridge) SendTextMessage(ctx context.Context, convID, text, replyToID st
 			}
 		}
 	}
-	tmpID := "tmp_" + uuid.NewString()
+	simPayload := conv.GetSimCard().GetSIMData().GetSIMPayload()
+	if simPayload == nil {
+		simPayload = b.simPayloadFor(outgoingID)
+	}
+	tmpID := uuid.NewString()
 	req := &gmproto.SendMessageRequest{
 		ConversationID: convID,
 		TmpID:          tmpID,
-		SIMPayload:     conv.GetSimCard().GetSIMData().GetSIMPayload(),
-		ForceRCS:       conv.GetType() == gmproto.ConversationType_RCS,
+		SIMPayload:     simPayload,
 		MessagePayload: &gmproto.MessagePayload{
 			TmpID:          tmpID,
 			TmpID2:         tmpID,
@@ -130,10 +135,23 @@ func (b *Bridge) SendTextMessage(ctx context.Context, convID, text, replyToID st
 	}
 	resp, err := cli.SendMessage(ctx, req)
 	if err != nil {
-		b.log.Error().Err(err).Str("conv_id", convID).Str("outgoing_id", outgoingID).Bool("force_rcs", req.ForceRCS).Msg("SendMessage failed")
+		b.log.Error().
+			Err(err).
+			Str("conv_id", convID).
+			Str("outgoing_id", outgoingID).
+			Bool("has_sim", simPayload != nil).
+			Int32("sim_number", simPayload.GetSIMNumber()).
+			Msg("SendMessage failed")
 		return SendMessageResult{}, err
 	}
-	b.log.Info().Str("conv_id", convID).Str("outgoing_id", outgoingID).Bool("force_rcs", req.ForceRCS).Str("status", resp.GetStatus().String()).Str("tmp_id", tmpID).Msg("SendMessage response")
+	b.log.Info().
+		Str("conv_id", convID).
+		Str("outgoing_id", outgoingID).
+		Bool("has_sim", simPayload != nil).
+		Int32("sim_number", simPayload.GetSIMNumber()).
+		Str("status", resp.GetStatus().String()).
+		Str("tmp_id", tmpID).
+		Msg("SendMessage response")
 	if resp.GetStatus() != gmproto.SendMessageResponse_SUCCESS {
 		return SendMessageResult{TmpID: tmpID, Status: resp.GetStatus().String()}, fmt.Errorf("phone rejected message: %s", resp.GetStatus().String())
 	}

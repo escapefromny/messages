@@ -56,7 +56,13 @@ impl MessagesApp {
                     }
                     match conv_res {
                         Ok(list) => {
-                            if health_ok && conv_ok {
+                            if health_ok
+                                && conv_ok
+                                && app.error_banner.as_deref().is_some_and(|e| {
+                                    e.starts_with("Daemon unreachable:")
+                                        || e.starts_with("Failed to load threads:")
+                                })
+                            {
                                 app.error_banner = None;
                             }
                             let first_id = list.first().map(|c| c.id.clone());

@@ -11,6 +11,7 @@ import (
 	"github.com/escapefromny/messages/daemon/internal/api"
 	"github.com/escapefromny/messages/daemon/internal/store"
 	"go.mau.fi/mautrix-gmessages/pkg/libgm"
+	"go.mau.fi/mautrix-gmessages/pkg/libgm/gmproto"
 )
 
 type State string
@@ -55,6 +56,7 @@ type Bridge struct {
 	history     []api.Event
 	subscribers map[chan api.Event]struct{}
 	mediaKeys   map[string]mediaMeta
+	sims        map[string]*gmproto.SIMCard
 
 	db          *store.DB
 	log         zerolog.Logger
@@ -67,6 +69,7 @@ func New(log zerolog.Logger, saveSession func(*libgm.AuthData) error, db *store.
 		state:       StateUnpaired,
 		subscribers: make(map[chan api.Event]struct{}),
 		mediaKeys:   make(map[string]mediaMeta),
+		sims:        make(map[string]*gmproto.SIMCard),
 		db:          db,
 		log:         log,
 		saveSession: saveSession,
@@ -136,6 +139,33 @@ func (b *Bridge) Disconnect() {
 	if cli != nil {
 		cli.Disconnect()
 	}
+}
+
+func (b *Bridge) recordSIM(sim *gmproto.SIMCard) {
+	if sim == nil {
+		return
+	}
+	pid := sim.GetSIMParticipant().GetID()
+	if pid == "" {
+		return
+	}
+	b.mu.Lock()
+	b.sims[pid] = sim
+	b.mu.Unlock()
+}
+
+func (b *Bridge) simPayloadFor(outgoingID string) *gmproto.SIMPayload {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	if sim, ok := b.sims[outgoingID]; ok {
+		return sim.GetSIMData().GetSIMPayload()
+	}
+	for _, sim := range b.sims {
+		if p := sim.GetSIMData().GetSIMPayload(); p != nil {
+			return p
+		}
+	}
+	return nil
 }
 
 func (b *Bridge) requireClient() (*libgm.Client, error) {
