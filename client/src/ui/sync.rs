@@ -9,6 +9,33 @@ use crate::ui::links;
 use crate::ui::{LinkPreviewState, MediaState, MessagesApp};
 
 impl MessagesApp {
+    pub(crate) fn spawn_fetch_contacts(&self, refresh: bool, cx: &mut Context<Self>) {
+        let client = self.client.clone();
+        let (tx, rx) = async_channel::bounded(1);
+        std::thread::spawn(move || {
+            let res = client.list_contacts("", refresh);
+            let _ = tx.send_blocking(res);
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(list)) = rx.recv().await {
+                let _ = this.update(cx, |app, cx| {
+                    for c in &list {
+                        if !c.avatar_url.is_empty() {
+                            app.ensure_media_url(
+                                c.avatar_url.clone(),
+                                "image/jpeg".to_owned(),
+                                cx,
+                            );
+                        }
+                    }
+                    app.contacts = list;
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
     pub(crate) fn spawn_refresh(&self, cx: &mut Context<Self>) {
         let client = self.client.clone();
         let (tx, rx) = async_channel::bounded(1);

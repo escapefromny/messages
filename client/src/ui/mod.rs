@@ -6,6 +6,7 @@ mod composer;
 mod context_menu;
 mod format;
 mod links;
+mod new_message;
 mod sidebar;
 mod sync;
 mod thread;
@@ -19,10 +20,10 @@ use gpui::{
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent, ParentElement,
     Render, ScrollHandle, Styled, Window, div, prelude::FluentBuilder, px,
 };
-use gpui_component::input::{InputEvent, TextareaState};
+use gpui_component::input::{InputEvent, InputState, TextareaState};
 
 use crate::adwaita::{Appearance, read_appearance, watch_appearance};
-use crate::api::{Conversation, Health, LinkPreview, Message};
+use crate::api::{Contact, Conversation, Health, LinkPreview, Message};
 use crate::http::{DaemonClient, spawn_event_stream};
 use crate::window_state::{UiState, clamp_sidebar_width};
 
@@ -47,7 +48,12 @@ pub struct MessagesApp {
     pub(crate) client: DaemonClient,
     pub(crate) health: Health,
     pub(crate) conversations: Vec<Conversation>,
+    pub(crate) contacts: Vec<Contact>,
     pub(crate) selected_id: Option<String>,
+    pub(crate) composing_new: bool,
+    pub(crate) show_contact_picker: bool,
+    pub(crate) search_input: Entity<InputState>,
+    pub(crate) to_input: Entity<InputState>,
     pub(crate) messages: HashMap<String, Vec<Message>>,
     pub(crate) media: HashMap<String, MediaState>,
     pub(crate) link_previews: HashMap<String, LinkPreviewState>,
@@ -101,6 +107,23 @@ impl MessagesApp {
             }
         })
         .detach();
+        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        cx.subscribe_in(&search_input, window, |_, _, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        })
+        .detach();
+        let to_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Name or phone number"));
+        cx.subscribe_in(&to_input, window, |this: &mut Self, _, event: &InputEvent, window, cx| {
+            match event {
+                InputEvent::Change => cx.notify(),
+                InputEvent::PressEnter { .. } => this.submit_to_input(window, cx),
+                _ => {}
+            }
+        })
+        .detach();
         let client = DaemonClient::new(daemon_url.clone());
 
         let app = Self {
@@ -108,7 +131,12 @@ impl MessagesApp {
             client,
             health: Health::default(),
             conversations: Vec::new(),
+            contacts: Vec::new(),
             selected_id: None,
+            composing_new: false,
+            show_contact_picker: false,
+            search_input,
+            to_input,
             messages: HashMap::new(),
             media: HashMap::new(),
             link_previews: HashMap::new(),
@@ -205,6 +233,7 @@ impl MessagesApp {
         .detach();
 
         app.spawn_refresh(cx);
+        app.spawn_fetch_contacts(false, cx);
         app
     }
 
@@ -253,7 +282,10 @@ impl MessagesApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.composer.read(cx).focus_handle(cx).is_focused(window) {
+        if self.composer.read(cx).focus_handle(cx).is_focused(window)
+            || self.search_input.read(cx).focus_handle(cx).is_focused(window)
+            || self.to_input.read(cx).focus_handle(cx).is_focused(window)
+        {
             return;
         }
         let key = event.keystroke.key.as_str();

@@ -6,12 +6,14 @@ use gpui::{
     div, img, prelude::FluentBuilder, px,
 };
 
+use gpui_component::input::Input;
 use gpui_component::skeleton::Skeleton;
 
 use crate::api::Conversation;
 use crate::title_bar;
-use crate::ui::{MediaState, MessagesApp};
 use crate::ui::format::{avatar_fg, format_sidebar_time, initials, parse_hex_color};
+use crate::ui::new_message::{filter_contacts, only_digits, render_contact_row};
+use crate::ui::{MediaState, MessagesApp};
 
 pub fn render_sidebar(
     app: &MessagesApp,
@@ -28,10 +30,40 @@ pub fn render_sidebar(
         p.muted_fg,
         |window, _| window.remove_window(),
     );
+    let search_raw = app.search_input.read(cx).value().to_string();
+    let search_q = search_raw.trim().to_ascii_lowercase();
+    let search_digits = only_digits(&search_q);
     let mut rows = Vec::with_capacity(app.conversations.len());
     for conv in &app.conversations {
+        if !search_q.is_empty() {
+            let name_match = conv.display_name().to_ascii_lowercase().contains(&search_q);
+            let preview_match = conv
+                .last_message_preview
+                .to_ascii_lowercase()
+                .contains(&search_q);
+            let phone_match = !search_digits.is_empty()
+                && conv
+                    .participants
+                    .iter()
+                    .any(|pt| only_digits(&pt.phone).contains(&search_digits));
+            if !name_match && !preview_match && !phone_match {
+                continue;
+            }
+        }
         rows.push(render_row(app, conv, cx));
     }
+    let contact_rows: Vec<gpui::AnyElement> = if !search_q.is_empty() {
+        filter_contacts(&app.contacts, &search_q)
+            .into_iter()
+            .take(12)
+            .map(|c| render_contact_row(app, c, "sb", cx))
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    let no_results = rows.is_empty() && contact_rows.is_empty();
+    let has_contacts = !contact_rows.is_empty();
 
     div()
         .w(px(app.sidebar_width))
@@ -47,9 +79,10 @@ pub fn render_sidebar(
         .child(
             div()
                 .h(title_bar::HEIGHT)
-                .pr(px(14.0))
+                .pr(px(10.0))
                 .flex()
                 .items_center()
+                .justify_between()
                 .rounded_tl(corners.top_left)
                 .border_b_1()
                 .border_color(p.headerbar_border)
@@ -73,6 +106,60 @@ pub fn render_sidebar(
                                 .text_color(p.headerbar_fg)
                                 .child("Messages"),
                         ),
+                )
+                .child(
+                    div()
+                        .id("new-message-btn")
+                        .w(px(28.0))
+                        .h(px(28.0))
+                        .rounded(px(6.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(16.0))
+                        .line_height(px(16.0))
+                        .text_color(if app.composing_new {
+                            p.accent_bg
+                        } else {
+                            p.muted_fg
+                        })
+                        .cursor_pointer()
+                        .hover(|s| s.bg(p.card_hover).text_color(p.window_fg))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.start_new_message(window, cx);
+                        }))
+                        .child("✎"),
+                ),
+        )
+        .child(
+            div()
+                .px(px(8.0))
+                .pt(px(8.0))
+                .pb(px(4.0))
+                .child(
+                    div()
+                        .px(px(10.0))
+                        .py(px(4.0))
+                        .rounded(px(8.0))
+                        .bg(p.card_bg)
+                        .border_1()
+                        .border_color(p.card_border)
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(p.muted_fg)
+                                .child("⌕"),
+                        )
+                        .child(
+                            div().flex_1().min_w_0().text_size(px(12.5)).child(
+                                Input::new(&app.search_input)
+                                    .appearance(false)
+                                    .bordered(false),
+                            ),
+                        ),
                 ),
         )
         .child(
@@ -84,8 +171,55 @@ pub fn render_sidebar(
                 .flex()
                 .flex_col()
                 .gap(px(2.0))
+                .when(app.composing_new, |el| {
+                    el.child(
+                        div()
+                            .w_full()
+                            .px(px(10.0))
+                            .py(px(8.0))
+                            .rounded(px(8.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .bg(p.accent_bg)
+                            .child(
+                                div()
+                                    .w(px(36.0))
+                                    .h(px(36.0))
+                                    .rounded_full()
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .bg(p.accent_fg.opacity(0.22))
+                                    .text_color(p.accent_fg)
+                                    .text_size(px(15.0))
+                                    .child("+"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(13.5))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(p.accent_fg)
+                                    .child("New Message"),
+                            ),
+                    )
+                })
                 .children(rows)
-                .when(app.conversations.is_empty(), |el| {
+                .when(has_contacts, |el| {
+                    el.child(
+                        div()
+                            .px(px(10.0))
+                            .pt(px(8.0))
+                            .pb(px(2.0))
+                            .text_size(px(11.0))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(p.muted_fg)
+                            .child("Contacts"),
+                    )
+                    .children(contact_rows)
+                })
+                .when(no_results && !app.composing_new, |el| {
                     if app.loading {
                         el.children((0..5).map(|_| {
                             div()

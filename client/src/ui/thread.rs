@@ -13,6 +13,7 @@ use crate::ui::MessagesApp;
 use crate::ui::bubble::render_bubble;
 use crate::ui::composer::render_composer;
 use crate::ui::format::format_thread_divider;
+use crate::ui::new_message::render_new_message_pane;
 
 const TIME_DIVIDER_GAP_MS: i64 = 15 * 60 * 1000;
 
@@ -21,6 +22,9 @@ pub fn render_thread(
     corners: Corners<Pixels>,
     cx: &mut Context<MessagesApp>,
 ) -> impl IntoElement {
+    if app.composing_new {
+        return render_new_message_pane(app, corners, cx).into_any_element();
+    }
     let p = &app.appearance.palette;
     let active = app.active_conversation();
 
@@ -47,6 +51,7 @@ pub fn render_thread(
                     el.child(render_composer(app, corners, cx))
                 }),
         )
+        .into_any_element()
 }
 
 fn render_header(
