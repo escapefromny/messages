@@ -80,25 +80,31 @@ pub fn render_new_message_pane(
                         .child("To:"),
                 )
                 .child(
-                    div().flex_1().min_w_0().child(
-                        Input::new(&app.to_input)
-                            .appearance(false)
-                            .bordered(false),
-                    ),
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                            cx.stop_propagation();
+                        })
+                        .child(
+                            Input::new(&app.to_input)
+                                .appearance(false)
+                                .bordered(false),
+                        ),
                 )
                 .child(
                     div()
                         .id("contact-picker-toggle")
-                        .w(px(28.0))
-                        .h(px(28.0))
+                        .w(px(30.0))
+                        .h(px(30.0))
                         .rounded_full()
                         .flex()
                         .items_center()
                         .justify_center()
                         .border_1()
                         .border_color(p.card_border)
-                        .text_size(px(16.0))
-                        .line_height(px(16.0))
+                        .text_size(px(18.0))
+                        .line_height(px(18.0))
                         .text_color(if show_picker {
                             p.accent_bg
                         } else {
@@ -106,6 +112,9 @@ pub fn render_new_message_pane(
                         })
                         .cursor_pointer()
                         .hover(|s| s.bg(p.card_hover).text_color(p.window_fg))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                            cx.stop_propagation();
+                        })
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.show_contact_picker = !this.show_contact_picker;
                             cx.notify();

@@ -110,14 +110,14 @@ pub fn render_sidebar(
                 .child(
                     div()
                         .id("new-message-btn")
-                        .w(px(28.0))
-                        .h(px(28.0))
-                        .rounded(px(6.0))
+                        .w(px(32.0))
+                        .h(px(32.0))
+                        .rounded(px(7.0))
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(16.0))
-                        .line_height(px(16.0))
+                        .text_size(px(20.0))
+                        .line_height(px(20.0))
                         .text_color(if app.composing_new {
                             p.accent_bg
                         } else {
@@ -125,6 +125,9 @@ pub fn render_sidebar(
                         })
                         .cursor_pointer()
                         .hover(|s| s.bg(p.card_hover).text_color(p.window_fg))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                            cx.stop_propagation();
+                        })
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.start_new_message(window, cx);
                         }))
@@ -149,7 +152,8 @@ pub fn render_sidebar(
                         .gap(px(6.0))
                         .child(
                             div()
-                                .text_size(px(12.0))
+                                .text_size(px(16.0))
+                                .line_height(px(16.0))
                                 .text_color(p.muted_fg)
                                 .child("⌕"),
                         )
