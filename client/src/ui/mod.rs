@@ -4,6 +4,7 @@ mod actions;
 mod bubble;
 mod composer;
 mod context_menu;
+mod event_decode;
 mod format;
 mod links;
 mod new_message;

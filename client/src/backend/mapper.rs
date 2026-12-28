@@ -113,7 +113,13 @@ pub fn map_link_preview(lp: grcs::LinkPreview) -> LinkPreview {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|mid| format!("/v1/media/{mid}"))
-        .or(lp.image_url)
+        .or_else(|| {
+            lp.image_url
+                .as_deref()
+                .map(str::trim)
+                .filter(|u| u.starts_with("/v1/media/"))
+                .map(str::to_owned)
+        })
         .unwrap_or_default();
     LinkPreview {
         url: lp.url,
@@ -185,8 +191,9 @@ pub fn map_sequenced_event(seq_evt: grcs::SequencedEvent) -> Vec<DaemonEvent> {
             kind: "message_deleted".to_owned(),
             timestamp,
             payload: json!({
-                "conversation_id": thread_id.unwrap_or_default(),
+                "id": message_id,
                 "message_id": message_id,
+                "conversation_id": thread_id.unwrap_or_default(),
             }),
         }],
         grcs::Event::Typing {
@@ -241,4 +248,42 @@ fn format_utc_millis(timestamp_ms: i64) -> String {
     let mm = (sod % 3_600) / 60;
     let ss = sod % 60;
     format!("{y:04}-{m:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}.{millis:03}Z")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::map_link_preview;
+
+    #[test]
+    fn link_preview_strips_raw_external_image_url_unless_cached_media_route() {
+        let native = map_link_preview(grcs::LinkPreview {
+            url: "https://example.com/post".to_owned(),
+            title: Some("Post".to_owned()),
+            description: None,
+            site_name: Some("example.com".to_owned()),
+            image_url: Some("https://cdn.example.com/og.jpg".to_owned()),
+            image_media_id: None,
+        });
+        assert_eq!(native.image_url, "");
+
+        let cached = map_link_preview(grcs::LinkPreview {
+            url: "https://example.com/post".to_owned(),
+            title: Some("Post".to_owned()),
+            description: None,
+            site_name: None,
+            image_url: Some("https://cdn.example.com/og.jpg".to_owned()),
+            image_media_id: Some("lp-abc123".to_owned()),
+        });
+        assert_eq!(cached.image_url, "/v1/media/lp-abc123");
+
+        let relative = map_link_preview(grcs::LinkPreview {
+            url: "https://example.com/post".to_owned(),
+            title: None,
+            description: None,
+            site_name: None,
+            image_url: Some("/v1/media/lp-existing".to_owned()),
+            image_media_id: None,
+        });
+        assert_eq!(relative.image_url, "/v1/media/lp-existing");
+    }
 }

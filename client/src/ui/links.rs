@@ -94,23 +94,55 @@ pub fn render_linkified_text(
         .into_any_element()
 }
 
-pub fn render_link_preview_card(
-    app: &MessagesApp,
+pub(crate) fn resolve_card_preview(
     msg: &Message,
-) -> Option<AnyElement> {
-    let preview = if let Some(lp) = msg.link_preview.as_ref() {
-        lp
-    } else {
-        let url = first_url(&msg.text)?;
-        match app.link_previews.get(&url) {
-            Some(LinkPreviewState::Ready(p)) => p,
-            _ => return None,
-        }
+    fetched: Option<&LinkPreviewState>,
+) -> Option<LinkPreview> {
+    let ready = match fetched {
+        Some(LinkPreviewState::Ready(p)) => Some(p),
+        _ => None,
+    };
+    let preview = match (msg.link_preview.as_ref(), ready) {
+        (Some(native), _) if !native.image_url.is_empty() => native.clone(),
+        (Some(native), Some(og)) => LinkPreview {
+            url: if !og.url.is_empty() { og.url.clone() } else { native.url.clone() },
+            title: if !og.title.is_empty() { og.title.clone() } else { native.title.clone() },
+            description: if !og.description.is_empty() {
+                og.description.clone()
+            } else {
+                native.description.clone()
+            },
+            site_name: if !og.site_name.is_empty() {
+                og.site_name.clone()
+            } else {
+                native.site_name.clone()
+            },
+            image_url: og.image_url.clone(),
+        },
+        (Some(native), None) => native.clone(),
+        (None, Some(og)) => og.clone(),
+        (None, None) => return None,
     };
     if preview.title.is_empty() && preview.description.is_empty() && preview.image_url.is_empty() {
         return None;
     }
-    Some(build_card(app, &msg.id, preview))
+    Some(preview)
+}
+
+pub fn render_link_preview_card(
+    app: &MessagesApp,
+    msg: &Message,
+) -> Option<AnyElement> {
+    let lookup_url = msg
+        .link_preview
+        .as_ref()
+        .map(|lp| lp.url.trim())
+        .filter(|u| !u.is_empty())
+        .map(str::to_owned)
+        .or_else(|| first_url(&msg.text));
+    let fetched = lookup_url.as_deref().and_then(|u| app.link_previews.get(u));
+    let preview = resolve_card_preview(msg, fetched)?;
+    Some(build_card(app, &msg.id, &preview))
 }
 
 fn build_card(app: &MessagesApp, msg_id: &str, preview: &LinkPreview) -> AnyElement {
@@ -206,5 +238,52 @@ mod tests {
     #[test]
     fn ignores_plain_text() {
         assert!(extract_urls("no links here").is_empty());
+    }
+
+    #[test]
+    fn card_preview_merges_fetched_og_image_with_native_text_fallback() {
+        use super::resolve_card_preview;
+        use crate::api::{LinkPreview, Message};
+        use crate::ui::LinkPreviewState;
+
+        let msg = Message {
+            id: "m1".into(),
+            text: "see https://example.com/a".into(),
+            link_preview: Some(LinkPreview {
+                url: "https://example.com/a".into(),
+                title: "Native Title".into(),
+                description: "Native Desc".into(),
+                site_name: "example.com".into(),
+                image_url: String::new(),
+            }),
+            conversation_id: String::new(),
+            sender_id: String::new(),
+            sender_name: String::new(),
+            from_me: false,
+            is_system: false,
+            timestamp_ms: 0,
+            status: String::new(),
+            is_rcs: true,
+            reply_to_id: String::new(),
+            reactions: Vec::new(),
+            attachments: Vec::new(),
+        };
+
+        let loading = resolve_card_preview(&msg, Some(&LinkPreviewState::Loading)).unwrap();
+        assert_eq!(loading.title, "Native Title");
+        assert_eq!(loading.image_url, "");
+
+        let ready_state = LinkPreviewState::Ready(LinkPreview {
+            url: "https://example.com/a".into(),
+            title: String::new(),
+            description: "OG Desc".into(),
+            site_name: String::new(),
+            image_url: "/v1/media/lp-999".into(),
+        });
+        let merged = resolve_card_preview(&msg, Some(&ready_state)).unwrap();
+        assert_eq!(merged.title, "Native Title");
+        assert_eq!(merged.description, "OG Desc");
+        assert_eq!(merged.site_name, "example.com");
+        assert_eq!(merged.image_url, "/v1/media/lp-999");
     }
 }

@@ -5,7 +5,9 @@ use std::sync::Arc;
 use gpui::{Context, Image, ImageFormat};
 
 use crate::api::{Conversation, DaemonEvent, Message};
-use crate::ui::links;
+use crate::ui::event_decode::{
+    apply_status_payload, decode_one_or_many, extract_deleted_message_id, resolve_preview_fetch_url,
+};
 use crate::ui::{LinkPreviewState, MediaState, MessagesApp};
 
 impl MessagesApp {
@@ -223,13 +225,13 @@ impl MessagesApp {
         cx: &mut Context<Self>,
     ) {
         for msg in list {
-            if let Some(lp) = msg.link_preview.as_ref() {
-                if !lp.image_url.is_empty() {
-                    self.ensure_media_url(lp.image_url.clone(), "image/jpeg".to_owned(), cx);
-                }
+            if let Some(lp) = msg.link_preview.as_ref()
+                && !lp.image_url.is_empty()
+            {
+                self.ensure_media_url(lp.image_url.clone(), "image/jpeg".to_owned(), cx);
                 continue;
             }
-            let Some(url) = links::first_url(&msg.text) else {
+            let Some(url) = resolve_preview_fetch_url(msg) else {
                 continue;
             };
             if self.link_previews.contains_key(&url) {
@@ -282,35 +284,29 @@ impl MessagesApp {
         }
         match evt.kind.as_str() {
             "status" => {
-                if let Some(st) = evt.payload.get("state").and_then(|v| v.as_str()) {
-                    self.health.state = st.to_owned();
-                }
-                if let Some(d) = evt.payload.get("detail").and_then(|v| v.as_str()) {
-                    self.health.detail = d.to_owned();
-                }
-                if let Some(acc) = evt.payload.get("account").and_then(|v| v.as_str())
-                    && !acc.is_empty()
-                {
-                    self.health.account = acc.to_owned();
-                }
+                apply_status_payload(&mut self.health, &evt.payload);
                 cx.notify();
             }
             "conversation" => {
-                if let Ok(conv) = serde_json::from_value::<Conversation>(evt.payload) {
-                    for pt in &conv.participants {
-                        if !pt.is_me && !pt.avatar_url.is_empty() {
-                            self.ensure_media_url(
-                                pt.avatar_url.clone(),
-                                "image/jpeg".to_owned(),
-                                cx,
-                            );
+                let convs = decode_one_or_many::<Conversation>(evt.payload);
+                if !convs.is_empty() {
+                    for conv in convs {
+                        for pt in &conv.participants {
+                            if !pt.is_me && !pt.avatar_url.is_empty() {
+                                self.ensure_media_url(
+                                    pt.avatar_url.clone(),
+                                    "image/jpeg".to_owned(),
+                                    cx,
+                                );
+                            }
                         }
-                    }
-                    if let Some(existing) = self.conversations.iter_mut().find(|c| c.id == conv.id)
-                    {
-                        *existing = conv;
-                    } else {
-                        self.conversations.insert(0, conv);
+                        if let Some(existing) =
+                            self.conversations.iter_mut().find(|c| c.id == conv.id)
+                        {
+                            *existing = conv;
+                        } else {
+                            self.conversations.insert(0, conv);
+                        }
                     }
                     self.conversations
                         .sort_by_key(|c| std::cmp::Reverse(c.last_message_at_ms));
@@ -328,26 +324,30 @@ impl MessagesApp {
                 }
             }
             "message" => {
-                if let Ok(msg) = serde_json::from_value::<Message>(evt.payload) {
-                    self.ensure_media_for_messages(std::slice::from_ref(&msg), cx);
-                    self.ensure_link_previews_for_messages(std::slice::from_ref(&msg), cx);
-                    let list = self.messages.entry(msg.conversation_id.clone()).or_default();
-                    if let Some(existing) = list.iter_mut().find(|m| m.id == msg.id) {
-                        *existing = msg;
-                    } else {
-                        let is_active =
-                            self.selected_id.as_deref() == Some(msg.conversation_id.as_str());
-                        list.insert(0, msg);
-                        list.sort_by_key(|m| std::cmp::Reverse(m.timestamp_ms));
-                        if is_active && self.is_near_bottom() {
-                            self.scroll_to_bottom_pending = true;
+                let msgs = decode_one_or_many::<Message>(evt.payload);
+                if !msgs.is_empty() {
+                    self.ensure_media_for_messages(&msgs, cx);
+                    self.ensure_link_previews_for_messages(&msgs, cx);
+                    for msg in msgs {
+                        let conv_id = msg.conversation_id.clone();
+                        let is_active = self.selected_id.as_deref() == Some(conv_id.as_str());
+                        let near_bottom = self.is_near_bottom();
+                        let list = self.messages.entry(conv_id).or_default();
+                        if let Some(existing) = list.iter_mut().find(|m| m.id == msg.id) {
+                            *existing = msg;
+                        } else {
+                            list.insert(0, msg);
+                            list.sort_by_key(|m| std::cmp::Reverse(m.timestamp_ms));
+                            if is_active && near_bottom {
+                                self.scroll_to_bottom_pending = true;
+                            }
                         }
                     }
                     cx.notify();
                 }
             }
             "message_deleted" => {
-                if let Some(mid) = evt.payload.get("message_id").and_then(|v| v.as_str()) {
+                if let Some(mid) = extract_deleted_message_id(&evt.payload) {
                     for list in self.messages.values_mut() {
                         list.retain(|m| m.id != mid);
                     }

@@ -12,6 +12,7 @@ use crate::title_bar;
 use crate::ui::MessagesApp;
 use crate::ui::bubble::render_bubble;
 use crate::ui::composer::render_composer;
+use crate::ui::event_decode::{BannerTone, status_banner_spec};
 use crate::ui::format::format_thread_divider;
 use crate::ui::new_message::render_new_message_pane;
 
@@ -120,48 +121,28 @@ fn render_status_banner(
     cx: &mut Context<MessagesApp>,
 ) -> Option<impl IntoElement> {
     let p = &app.appearance.palette;
-    let (label, show_takeover, bg, fg) = match app.health.state.as_str() {
-        "displaced" => (
-            "Messages is open in another window.",
-            true,
-            p.warning_fg.opacity(0.16),
-            p.window_fg,
-        ),
-        "phone_offline" => (
-            "Phone is not responding — sends may fail until it reconnects.",
-            false,
-            p.warning_fg.opacity(0.16),
-            p.window_fg,
-        ),
-        "auth_expired" => (
-            "Session expired — run `efny-messages pair` to reconnect.",
-            false,
-            p.destructive_bg.opacity(0.18),
-            p.window_fg,
-        ),
-        "reconnecting" => ("Reconnecting to phone...", false, p.card_hover, p.muted_fg),
-        "unpaired" => (
-            "Not paired — run `efny-messages pair` first.",
-            false,
-            p.destructive_bg.opacity(0.18),
-            p.window_fg,
-        ),
-        _ => {
-            let err = app.error_banner.as_deref()?;
-            return Some(
-                div()
-                    .px(px(16.0))
-                    .py(px(8.0))
-                    .bg(p.destructive_bg.opacity(0.18))
-                    .border_b_1()
-                    .border_color(p.card_border)
-                    .text_size(px(12.5))
-                    .text_color(p.window_fg)
-                    .child(err.to_owned())
-                    .into_any_element(),
-            );
-        }
+    let Some(spec) = status_banner_spec(&app.health.state) else {
+        let err = app.error_banner.as_deref()?;
+        return Some(
+            div()
+                .px(px(16.0))
+                .py(px(8.0))
+                .bg(p.destructive_bg.opacity(0.18))
+                .border_b_1()
+                .border_color(p.card_border)
+                .text_size(px(12.5))
+                .text_color(p.window_fg)
+                .child(err.to_owned())
+                .into_any_element(),
+        );
     };
+    let (bg, fg) = match spec.tone {
+        BannerTone::Warning => (p.warning_fg.opacity(0.16), p.window_fg),
+        BannerTone::Destructive => (p.destructive_bg.opacity(0.18), p.window_fg),
+        BannerTone::Neutral => (p.card_hover, p.muted_fg),
+    };
+    let label = spec.label;
+    let show_takeover = spec.show_takeover;
 
     Some(
         div()
