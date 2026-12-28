@@ -1,6 +1,9 @@
 package bridge
 
 import (
+	"bytes"
+	"image"
+	"image/png"
 	"testing"
 
 	"github.com/escapefromny/messages/daemon/internal/api"
@@ -22,5 +25,24 @@ func TestFilterContactsMatchesNameAndDigits(t *testing.T) {
 	}
 	if len(filterContacts(contacts, "")) != 2 {
 		t.Fatal("empty query should return all contacts")
+	}
+}
+
+func TestTrimAvatarFringeCropsPNG(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 100, 100))
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, src); err != nil {
+		t.Fatal(err)
+	}
+	mime, out := trimAvatarFringe("image/png", buf.Bytes())
+	if mime != "image/png" {
+		t.Fatalf("mime = %q, want image/png", mime)
+	}
+	decoded, err := png.Decode(bytes.NewReader(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Bounds().Dx() != 92 || decoded.Bounds().Dy() != 92 {
+		t.Fatalf("bounds = %v, want 92x92", decoded.Bounds())
 	}
 }

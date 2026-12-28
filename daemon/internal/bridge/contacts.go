@@ -1,10 +1,14 @@
 package bridge
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"net/http"
 	"os"
 	"strings"
@@ -100,7 +104,7 @@ func (b *Bridge) GetContactAvatar(ctx context.Context, contactID string) (string
 	if contactID == "" {
 		return "", nil, os.ErrNotExist
 	}
-	cacheKey := "avatar-" + contactID
+	cacheKey := "avatar-v2-" + contactID
 	if b.db != nil {
 		entry, data, err := b.db.GetMedia(cacheKey)
 		if err == nil {
@@ -132,12 +136,50 @@ func (b *Bridge) GetContactAvatar(ctx context.Context, contactID string) (string
 	if !strings.HasPrefix(mime, "image/") {
 		return "", nil, os.ErrNotExist
 	}
+	mime, imgBytes = trimAvatarFringe(mime, imgBytes)
 	if b.db != nil {
 		if err := b.db.SaveMedia(cacheKey, mime, "", imgBytes); err != nil {
 			b.log.Error().Err(err).Str("contact_id", contactID).Msg("failed to cache contact avatar")
 		}
 	}
 	return mime, imgBytes, nil
+}
+
+// trimAvatarFringe shaves ~4% off each edge to remove baked-in white corner halos on Google avatars.
+func trimAvatarFringe(mime string, raw []byte) (string, []byte) {
+	img, format, err := image.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return mime, raw
+	}
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	insetX, insetY := w/25, h/25
+	if insetX < 1 || insetY < 1 || w-insetX*2 < 16 || h-insetY*2 < 16 {
+		return mime, raw
+	}
+	type subImager interface {
+		SubImage(r image.Rectangle) image.Image
+	}
+	si, ok := img.(subImager)
+	if !ok {
+		return mime, raw
+	}
+	cropped := si.SubImage(image.Rect(b.Min.X+insetX, b.Min.Y+insetY, b.Max.X-insetX, b.Max.Y-insetY))
+	var out bytes.Buffer
+	switch format {
+	case "png":
+		if err := png.Encode(&out, cropped); err != nil {
+			return mime, raw
+		}
+		return "image/png", out.Bytes()
+	case "jpeg":
+		if err := jpeg.Encode(&out, cropped, &jpeg.Options{Quality: 92}); err != nil {
+			return mime, raw
+		}
+		return "image/jpeg", out.Bytes()
+	default:
+		return mime, raw
+	}
 }
 
 func (b *Bridge) GetOrCreateConversation(ctx context.Context, phoneNumbers []string) (api.Conversation, error) {
