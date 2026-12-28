@@ -130,7 +130,12 @@ func (b *Bridge) SendTextMessage(ctx context.Context, convID, text, replyToID st
 	}
 	resp, err := cli.SendMessage(ctx, req)
 	if err != nil {
+		b.log.Error().Err(err).Str("conv_id", convID).Str("outgoing_id", outgoingID).Bool("force_rcs", req.ForceRCS).Msg("SendMessage failed")
 		return SendMessageResult{}, err
+	}
+	b.log.Info().Str("conv_id", convID).Str("outgoing_id", outgoingID).Bool("force_rcs", req.ForceRCS).Str("status", resp.GetStatus().String()).Str("tmp_id", tmpID).Msg("SendMessage response")
+	if resp.GetStatus() != gmproto.SendMessageResponse_SUCCESS {
+		return SendMessageResult{TmpID: tmpID, Status: resp.GetStatus().String()}, fmt.Errorf("phone rejected message: %s", resp.GetStatus().String())
 	}
 	return SendMessageResult{
 		TmpID:  tmpID,
