@@ -275,6 +275,17 @@ pub(super) mod app {
     }
 
     #[gpui::test]
+    fn reaching_the_start_below_an_offline_page_does_not_confirm_it(cx: &mut TestAppContext) {
+        Fixture::new(cx).update(cx, |app, cx| {
+            sync(app, (151..=200).rev(), cx);
+            app.apply_older_page("c1".into(), "151", page((51..=100).rev(), false), cx);
+            app.apply_older_page("c1".into(), "51", page([], true), cx);
+            app.apply_newest_page("c1".into(), messages((151..=200).rev()), false, cx);
+            assert_eq!(shown(app), newest_first(151..=200));
+        });
+    }
+
+    #[gpui::test]
     fn short_synced_page_keeps_confirmed_older_ones(cx: &mut TestAppContext) {
         Fixture::new(cx).update(cx, |app, cx| {
             sync(app, (151..=200).rev(), cx);
