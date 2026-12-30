@@ -33,16 +33,53 @@ impl OlderPage {
     }
 }
 
+/// Where a message sorts in its thread.
+type Position = (i64, String);
+
+fn position(msg: &Message) -> Position {
+    (msg.timestamp_ms, msg.id.clone())
+}
+
+/// A part of a thread that the phone confirmed to have no gaps.
+///
+/// Stored messages can have gaps anywhere, because one is stored for every live push, however
+/// much was missed around it. Only pages from the phone say what lies next to what.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SyncedRange {
+    newest: Position,
+    oldest: Position,
+}
+
+impl SyncedRange {
+    /// Joins the newest page from the phone to the range before it, if they touch.
+    fn extend(previous: Option<Self>, page: &[Message]) -> Option<Self> {
+        let (newest, oldest) = (position(page.first()?), position(page.last()?));
+        let oldest = match previous {
+            Some(range) if oldest <= range.newest => oldest.min(range.oldest),
+            _ => oldest,
+        };
+        Some(Self { newest, oldest })
+    }
+}
+
 /// Replaces the newest page of `current`, keeping the older messages below it (newest first).
 ///
-/// They are kept only when the pages meet. Otherwise messages are missing in between, and
-/// keeping them would show the gap as if nothing were there.
-pub(crate) fn merge_newest_page(current: &[Message], mut newest: Vec<Message>) -> Vec<Message> {
+/// Nothing older than `floor` is kept, which is where a synced range ends. Without one, older
+/// messages are kept only when the pages meet.
+pub(crate) fn merge_newest_page(
+    current: &[Message],
+    mut newest: Vec<Message>,
+    floor: Option<&Position>,
+) -> Vec<Message> {
+    // A short page is all there is.
     if newest.len() >= PAGE_SIZE
-        && let Some(oldest) = newest.last()
-        && let Some(meets_at) = current.iter().position(|m| m.id == oldest.id)
+        && let Some(oldest) = newest.last().map(position)
+        && (floor.is_some() || current.iter().any(|m| m.id == oldest.1))
     {
-        newest.extend_from_slice(&current[meets_at + 1..]);
+        newest.extend(current.iter().filter(|m| position(m) < oldest).cloned());
+    }
+    if let Some(floor) = floor {
+        newest.retain(|m| position(m) >= *floor);
     }
     newest
 }
@@ -57,27 +94,11 @@ pub(crate) fn belongs_in_list(list: &[Message], msg: &Message) -> bool {
 }
 
 impl MessagesApp {
-    /// Drops the shown rows that a page from the phone does not vouch for, before it is applied.
-    ///
-    /// Meeting any shown row is not enough: a message pushed live can have gaps on both sides.
-    /// The page has to reach down to where the last synced page started.
-    pub(crate) fn drop_unconfirmed(&mut self, id: &str, synced: &[Message]) {
-        let previous = match synced.first() {
-            Some(newest) => self
-                .synced_from
-                .insert(id.to_owned(), newest.id.clone()),
-            None => self.synced_from.remove(id),
-        };
-        let Some(list) = self.messages.get_mut(id) else {
-            return;
-        };
-        let position = |wanted: &str| list.iter().position(|m| m.id == wanted);
-        let from = previous.and_then(|id| position(&id));
-        let reaches = synced.last().and_then(|oldest| position(&oldest.id));
-        if let Some(reaches) = reaches
-            && from.is_none_or(|from| reaches < from)
-        {
-            list.truncate(reaches + 1);
+    /// Records that `page` is the newest page of a thread on the phone.
+    pub(crate) fn extend_synced_range(&mut self, id: &str, page: &[Message]) {
+        let previous = self.synced_ranges.remove(id);
+        if let Some(range) = SyncedRange::extend(previous, page) {
+            self.synced_ranges.insert(id.to_owned(), range);
         }
     }
 
@@ -99,13 +120,13 @@ impl MessagesApp {
         let current = self.messages.get(&id);
         let was_uncached = current.is_none();
         let current = current.map_or(&[][..], Vec::as_slice);
-        // Once the phone can be asked again, pages read offline are loaded again without gaps.
-        let reload = self.health.state == "connected" && self.paged_offline.remove(&id);
-        let merged = if reload {
-            newest
-        } else {
-            merge_newest_page(current, newest)
-        };
+        // Offline, stored messages beyond the synced range are better than none.
+        let floor = self
+            .synced_ranges
+            .get(&id)
+            .filter(|_| self.health.state == "connected")
+            .map(|range| &range.oldest);
+        let merged = merge_newest_page(current, newest, floor);
         let has_new = current.first().map(|m| &m.id) != merged.first().map(|m| &m.id);
         let oldest_changed = current.last().map(|m| &m.id) != merged.last().map(|m| &m.id);
 
@@ -197,14 +218,14 @@ impl MessagesApp {
         cx: &mut Context<Self>,
     ) {
         let oldest = self.messages.get(&id).and_then(|m| m.last());
-        if oldest.is_none_or(|m| m.id != before_id) {
+        let Some(before) = oldest.filter(|m| m.id == before_id).map(position) else {
             // The list changed underneath, so this page no longer continues it. By now another
             // request may be running, which keeps its state.
             if self.older_pages.get(&id) == Some(&OlderPage::Loading(before_id.to_owned())) {
                 self.older_pages.remove(&id);
             }
             return;
-        }
+        };
         match res {
             Ok(older) if older.messages.is_empty() => {
                 self.older_pages.insert(id, OlderPage::StartReached);
@@ -213,8 +234,12 @@ impl MessagesApp {
                 self.ensure_media_for_messages(&older.messages, cx);
                 self.ensure_link_previews_for_messages(&older.messages, cx);
                 self.older_pages.remove(&id);
-                if !older.from_phone {
-                    self.paged_offline.insert(id.clone());
+                if older.from_phone
+                    && let Some(range) = self.synced_ranges.get_mut(&id)
+                    && before >= range.oldest
+                    && let Some(last) = older.messages.last()
+                {
+                    range.oldest = position(last);
                 }
                 self.messages.entry(id).or_default().extend(older.messages);
             }
@@ -229,3 +254,7 @@ impl MessagesApp {
 #[cfg(test)]
 #[path = "history_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "history_model_tests.rs"]
+mod model_tests;

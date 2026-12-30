@@ -1,6 +1,6 @@
 use super::*;
 
-fn messages(ids: impl IntoIterator<Item = i64>) -> Vec<Message> {
+pub(super) fn messages(ids: impl IntoIterator<Item = i64>) -> Vec<Message> {
     ids.into_iter()
         .map(|n| {
             serde_json::from_value(serde_json::json!({
@@ -14,7 +14,7 @@ fn messages(ids: impl IntoIterator<Item = i64>) -> Vec<Message> {
 }
 
 fn merged(current: &[Message], newest: Vec<Message>) -> Vec<i64> {
-    merge_newest_page(current, newest)
+    merge_newest_page(current, newest, None)
         .iter()
         .map(|m| m.id.parse().expect("id"))
         .collect()
@@ -69,7 +69,7 @@ fn updates_to_messages_older_than_the_list_wait_for_paging() {
     assert!(belongs_in_list(&[], &messages([10])[0]));
 }
 
-mod app {
+pub(super) mod app {
     use gpui::{TestAppContext, WindowHandle, point};
     use tempfile::TempDir;
 
@@ -79,14 +79,14 @@ mod app {
     use crate::backend::history_tests::connected_client_with_live_message;
     use crate::window_state::UiState;
 
-    struct Fixture {
+    pub(in crate::ui::history) struct Fixture {
         window: WindowHandle<MessagesApp>,
         _dir: TempDir,
     }
 
     impl Fixture {
         /// An unpaired app showing thread `c1`, so nothing reaches a phone.
-        fn new(cx: &mut TestAppContext) -> Self {
+        pub(in crate::ui::history) fn new(cx: &mut TestAppContext) -> Self {
             let dir = tempfile::tempdir().expect("tempdir");
             let client = grcs::Client::open(grcs::Config::new(dir.path())).expect("open grcs");
             Self::with_client(cx, client, dir)
@@ -100,13 +100,14 @@ mod app {
                 let mut app = MessagesApp::new(backend, UiState::default(), window, cx);
                 app.selected_id = Some("c1".to_owned());
                 app.conversations = vec![conversation("c1"), conversation("c2")];
+                app.health.state = "connected".into();
                 app.scroll_to_bottom_pending = true; // as `select_conversation` does
                 app
             });
             Self { window, _dir: dir }
         }
 
-        fn update<R>(
+        pub(in crate::ui::history) fn update<R>(
             &self,
             cx: &mut TestAppContext,
             act: impl FnOnce(&mut MessagesApp, &mut Context<MessagesApp>) -> R,
@@ -132,7 +133,7 @@ mod app {
         })
     }
 
-    fn shown(app: &MessagesApp) -> Vec<i64> {
+    pub(in crate::ui::history) fn shown(app: &MessagesApp) -> Vec<i64> {
         merged(&[], app.messages["c1"].clone())
     }
 
@@ -178,27 +179,10 @@ mod app {
         });
     }
 
-    #[gpui::test]
-    fn pages_read_offline_are_dropped_once_connected(cx: &mut TestAppContext) {
-        Fixture::new(cx).update(cx, |app, cx| {
-            // 101..=150 are not stored, so the offline page skips them.
-            app.messages.insert("c1".into(), messages((151..=200).rev()));
-            app.apply_older_page("c1".into(), "151", page((51..=100).rev(), false), cx);
-            app.health.state = "reconnecting".into();
-            app.apply_newest_page("c1".into(), messages((151..=200).rev()), false, cx);
-            assert_eq!(shown(app).len(), 100, "still readable offline");
-
-            app.health.state = "connected".into();
-            app.apply_newest_page("c1".into(), messages((151..=200).rev()), false, cx);
-            assert_eq!(shown(app), newest_first(151..=200));
-            assert!(app.paged_offline.is_empty());
-        });
-    }
-
     /// Applies a page from the phone the way `spawn_fetch_messages` does.
     fn sync(app: &mut MessagesApp, ids: impl IntoIterator<Item = i64>, cx: &mut Context<MessagesApp>) {
         let synced = messages(ids);
-        app.drop_unconfirmed("c1", &synced);
+        app.extend_synced_range("c1", &synced);
         app.apply_newest_page("c1".into(), synced, false, cx);
     }
 
@@ -238,6 +222,48 @@ mod app {
     }
 
     #[gpui::test]
+    fn pages_read_offline_are_dropped_once_connected(cx: &mut TestAppContext) {
+        Fixture::new(cx).update(cx, |app, cx| {
+            sync(app, (151..=200).rev(), cx);
+            // 101..=150 are not stored, so the offline page skips them.
+            app.health.state = "reconnecting".into();
+            app.apply_older_page("c1".into(), "151", page((51..=100).rev(), false), cx);
+            app.older_pages.insert("c1".into(), OlderPage::StartReached);
+            app.apply_newest_page("c1".into(), messages((151..=200).rev()), false, cx);
+            assert_eq!(shown(app).len(), 100, "still readable offline");
+
+            app.health.state = "connected".into();
+            app.apply_newest_page("c1".into(), messages((151..=200).rev()), false, cx);
+            assert_eq!(shown(app), newest_first(151..=200));
+            assert!(app.older_pages.is_empty(), "so the gap can be paged in");
+        });
+    }
+
+    #[gpui::test]
+    fn deleting_a_message_does_not_pull_in_one_from_below_a_gap(cx: &mut TestAppContext) {
+        Fixture::new(cx).update(cx, |app, cx| {
+            sync(app, (151..=200).rev(), cx);
+            // Without 180, the newest 50 stored messages reach an old live push.
+            let stored = (151..=200).rev().filter(|n| *n != 180).chain([103]);
+            app.apply_newest_page("c1".into(), messages(stored), false, cx);
+            assert_eq!(shown(app).last(), Some(&151));
+        });
+    }
+
+    #[gpui::test]
+    fn sync_keeps_older_pages_when_the_last_synced_message_is_gone(cx: &mut TestAppContext) {
+        Fixture::new(cx).update(cx, |app, cx| {
+            sync(app, (51..=100).rev(), cx);
+            app.apply_older_page("c1".into(), "51", page((1..=50).rev(), true), cx);
+            app.older_pages.insert("c1".into(), OlderPage::StartReached);
+            app.messages.get_mut("c1").expect("list").remove(0);
+            sync(app, (50..=99).rev(), cx);
+            assert_eq!(shown(app), newest_first(1..=99));
+            assert_eq!(app.older_pages["c1"], OlderPage::StartReached);
+        });
+    }
+
+    #[gpui::test]
     fn opening_a_thread_delivers_its_sync(cx: &mut TestAppContext) {
         let (relay, client, dir) = connected_client_with_live_message();
         let fixture = Fixture::with_client(cx, client, dir);
@@ -248,7 +274,7 @@ mod app {
             cx.run_until_parked();
             // Scrollback can load the same messages, so look for the sync itself.
             let synced = fixture.update(cx, |app, _| {
-                app.synced_from.contains_key("c1").then(|| shown(app))
+                app.synced_ranges.contains_key("c1").then(|| shown(app))
             });
             if let Some(shown) = synced {
                 assert_eq!(shown, [3, 2, 1]);

@@ -110,6 +110,7 @@ impl MessagesApp {
         let client = self.client.clone();
         let (tx, rx) = async_channel::bounded(2);
         let id = conv_id.clone();
+        let read_in = self.synced_ranges.get(&conv_id).cloned();
         std::thread::spawn(move || {
             let _ = tx.send_blocking((client.fetch_messages(&id, PAGE_SIZE), false));
             // Local messages show at once; the phone's follow when this thread needs a sync.
@@ -129,7 +130,11 @@ impl MessagesApp {
                     }
                     if let Ok(newest) = res {
                         if synced {
-                            app.drop_unconfirmed(&conv_id, &newest);
+                            app.extend_synced_range(&conv_id, &newest);
+                        } else if app.synced_ranges.get(&conv_id) != read_in.as_ref() {
+                            // Read before another fetch synced this thread, so it may lack what
+                            // that brought. The next poll reads it again.
+                            return;
                         }
                         app.apply_newest_page(conv_id.clone(), newest, scroll_on_load, cx);
                     }
@@ -297,8 +302,7 @@ impl MessagesApp {
                     self.conversations.retain(|c| c.id != id);
                     self.messages.remove(id);
                     self.older_pages.remove(id);
-                    self.paged_offline.remove(id);
-                    self.synced_from.remove(id);
+                    self.synced_ranges.remove(id);
                     self.last_read.remove(id);
                     if self.selected_id.as_deref() == Some(id) {
                         self.selected_id = self.conversations.first().map(|c| c.id.clone());
