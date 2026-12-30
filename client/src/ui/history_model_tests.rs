@@ -119,7 +119,7 @@ impl World {
             8 => {
                 // As in `spawn_fetch_messages`.
                 if let Some((stale, read_in)) = self.pending_poll.take()
-                    && app.synced_ranges.get(THREAD) == read_in.as_ref()
+                    && !app.is_outdated(THREAD, read_in.as_ref())
                 {
                     app.apply_newest_page(THREAD.into(), messages(stale), false, cx);
                 }

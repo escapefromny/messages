@@ -131,9 +131,7 @@ impl MessagesApp {
                     if let Ok(newest) = res {
                         if synced {
                             app.extend_synced_range(&conv_id, &newest);
-                        } else if app.synced_ranges.get(&conv_id) != read_in.as_ref() {
-                            // Read before another fetch synced this thread, so it may lack what
-                            // that brought. The next poll reads it again.
+                        } else if app.is_outdated(&conv_id, read_in.as_ref()) {
                             return;
                         }
                         app.apply_newest_page(conv_id.clone(), newest, scroll_on_load, cx);

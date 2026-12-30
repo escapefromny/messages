@@ -53,7 +53,10 @@ pub(crate) struct SyncedRange {
 impl SyncedRange {
     /// Joins the newest page from the phone to the range before it, if they touch.
     fn extend(previous: Option<Self>, page: &[Message]) -> Option<Self> {
-        let (newest, oldest) = (position(page.first()?), position(page.last()?));
+        // A send that the phone did not confirm yet will move to the phone's own time.
+        let mut confirmed = page.iter().filter(|m| m.id != m.tmp_id);
+        let newest = position(confirmed.next()?);
+        let oldest = confirmed.next_back().map_or_else(|| newest.clone(), position);
         let oldest = match previous {
             Some(range) if oldest <= range.newest => oldest.min(range.oldest),
             _ => oldest,
@@ -65,16 +68,15 @@ impl SyncedRange {
 /// Replaces the newest page of `current`, keeping the older messages below it (newest first).
 ///
 /// Nothing older than `floor` is kept, which is where a synced range ends. Without one, older
-/// messages are kept only when the pages meet.
+/// messages are kept only when the pages meet, and a short page is all there is.
 pub(crate) fn merge_newest_page(
     current: &[Message],
     mut newest: Vec<Message>,
     floor: Option<&Position>,
 ) -> Vec<Message> {
-    // A short page is all there is.
-    if newest.len() >= PAGE_SIZE
-        && let Some(oldest) = newest.last().map(position)
-        && (floor.is_some() || current.iter().any(|m| m.id == oldest.1))
+    let full = newest.len() >= PAGE_SIZE;
+    if let Some(oldest) = newest.last().map(position)
+        && (floor.is_some() || (full && current.iter().any(|m| m.id == oldest.1)))
     {
         newest.extend(current.iter().filter(|m| position(m) < oldest).cloned());
     }
@@ -100,6 +102,12 @@ impl MessagesApp {
         if let Some(range) = SyncedRange::extend(previous, page) {
             self.synced_ranges.insert(id.to_owned(), range);
         }
+    }
+
+    /// Whether a stored page is outdated, given the synced range at the time it was read. It may
+    /// lack what another fetch brought since. The next poll reads it again.
+    pub(crate) fn is_outdated(&self, id: &str, read_in: Option<&SyncedRange>) -> bool {
+        self.synced_ranges.get(id) != read_in
     }
 
     /// Shows the newest page of a thread, following it when the view is at the bottom.
@@ -228,6 +236,12 @@ impl MessagesApp {
         };
         match res {
             Ok(older) if older.messages.is_empty() => {
+                // Nothing can be missing further down, even if a message turns up there later.
+                if let Some(range) = self.synced_ranges.get_mut(&id)
+                    && before >= range.oldest
+                {
+                    range.oldest = (i64::MIN, String::new());
+                }
                 self.older_pages.insert(id, OlderPage::StartReached);
             }
             Ok(older) => {

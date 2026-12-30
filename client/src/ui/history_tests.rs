@@ -264,6 +264,64 @@ pub(super) mod app {
     }
 
     #[gpui::test]
+    fn phone_page_below_an_offline_one_does_not_confirm_it(cx: &mut TestAppContext) {
+        Fixture::new(cx).update(cx, |app, cx| {
+            sync(app, (151..=200).rev(), cx);
+            app.apply_older_page("c1".into(), "151", page((51..=100).rev(), false), cx);
+            app.apply_older_page("c1".into(), "51", page((1..=50).rev(), true), cx);
+            app.apply_newest_page("c1".into(), messages((151..=200).rev()), false, cx);
+            assert_eq!(shown(app), newest_first(151..=200));
+        });
+    }
+
+    #[gpui::test]
+    fn short_synced_page_keeps_confirmed_older_ones(cx: &mut TestAppContext) {
+        Fixture::new(cx).update(cx, |app, cx| {
+            sync(app, (151..=200).rev(), cx);
+            app.apply_older_page("c1".into(), "151", page((101..=150).rev(), true), cx);
+            // 180 was deleted while this page was being fetched.
+            app.messages.get_mut("c1").expect("list").retain(|m| m.id != "180");
+            sync(app, (151..=200).rev().filter(|n| *n != 180), cx);
+            let kept: Vec<i64> = (101..=200).rev().filter(|n| *n != 180).collect();
+            assert_eq!(shown(app), kept);
+        });
+    }
+
+    #[gpui::test]
+    fn message_timestamped_before_the_first_one_is_shown(cx: &mut TestAppContext) {
+        Fixture::new(cx).update(cx, |app, cx| {
+            sync(app, [10, 9], cx);
+            app.apply_older_page("c1".into(), "9", page([], true), cx);
+            sync(app, [10, 9], cx);
+            app.apply_newest_page("c1".into(), messages([10, 9, 5]), false, cx);
+            assert_eq!(shown(app), [10, 9, 5]);
+        });
+    }
+
+    #[gpui::test]
+    fn sent_message_stays_when_the_phone_dates_it_earlier(cx: &mut TestAppContext) {
+        Fixture::new(cx).update(cx, |app, cx| {
+            let mut sending = messages([10]);
+            sending[0].tmp_id = "10".into();
+            app.extend_synced_range("c1", &sending);
+            app.apply_newest_page("c1".into(), sending, false, cx);
+            app.apply_newest_page("c1".into(), messages([7]), false, cx);
+            assert_eq!(shown(app), [7]);
+        });
+    }
+
+    #[gpui::test]
+    fn page_read_before_a_sync_is_outdated(cx: &mut TestAppContext) {
+        Fixture::new(cx).update(cx, |app, cx| {
+            assert!(!app.is_outdated("c1", None));
+            sync(app, (1..=50).rev(), cx);
+            assert!(app.is_outdated("c1", None));
+            let range = app.synced_ranges["c1"].clone();
+            assert!(!app.is_outdated("c1", Some(&range)));
+        });
+    }
+
+    #[gpui::test]
     fn opening_a_thread_delivers_its_sync(cx: &mut TestAppContext) {
         let (relay, client, dir) = connected_client_with_live_message();
         let fixture = Fixture::with_client(cx, client, dir);
