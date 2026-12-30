@@ -76,6 +76,7 @@ mod app {
     use super::*;
     use crate::api::{Conversation, DaemonEvent};
     use crate::backend::BackendClient;
+    use crate::backend::history_tests::connected_client_with_live_message;
     use crate::window_state::UiState;
 
     struct Fixture {
@@ -86,9 +87,13 @@ mod app {
     impl Fixture {
         /// An unpaired app showing thread `c1`, so nothing reaches a phone.
         fn new(cx: &mut TestAppContext) -> Self {
-            cx.executor().allow_parking();
             let dir = tempfile::tempdir().expect("tempdir");
             let client = grcs::Client::open(grcs::Config::new(dir.path())).expect("open grcs");
+            Self::with_client(cx, client, dir)
+        }
+
+        fn with_client(cx: &mut TestAppContext, client: grcs::Client, dir: TempDir) -> Self {
+            cx.executor().allow_parking();
             cx.update(gpui_component::init);
             let window = cx.add_window(|window, cx| {
                 let backend = BackendClient::embedded(client);
@@ -190,6 +195,71 @@ mod app {
         });
     }
 
+    /// Applies a page from the phone the way `spawn_fetch_messages` does.
+    fn sync(app: &mut MessagesApp, ids: impl IntoIterator<Item = i64>, cx: &mut Context<MessagesApp>) {
+        let synced = messages(ids);
+        app.drop_unconfirmed("c1", &synced);
+        app.apply_newest_page("c1".into(), synced, false, cx);
+    }
+
+    #[gpui::test]
+    fn first_sync_drops_scattered_rows_that_it_happens_to_meet(cx: &mut TestAppContext) {
+        Fixture::new(cx).update(cx, |app, cx| {
+            // Pushed live in two sessions, with everything around them missed.
+            let local = messages([153, 152, 151, 103, 102, 101]);
+            app.messages.insert("c1".into(), local);
+            sync(app, (151..=200).rev(), cx);
+            assert_eq!(shown(app), newest_first(151..=200));
+        });
+    }
+
+    #[gpui::test]
+    fn sync_meeting_a_row_pushed_after_a_gap_drops_what_is_below(cx: &mut TestAppContext) {
+        Fixture::new(cx).update(cx, |app, cx| {
+            sync(app, (151..=200).rev(), cx);
+            // 201..=210 were missed before 211 arrived live, and 212..=260 after it.
+            app.messages.get_mut("c1").expect("list").insert(0, messages([211]).remove(0));
+            sync(app, (211..=260).rev(), cx);
+            assert_eq!(shown(app), newest_first(211..=260));
+        });
+    }
+
+    #[gpui::test]
+    fn sync_that_reaches_the_previous_one_keeps_older_pages(cx: &mut TestAppContext) {
+        Fixture::new(cx).update(cx, |app, cx| {
+            sync(app, (151..=200).rev(), cx);
+            app.apply_older_page("c1".into(), "151", page((101..=150).rev(), true), cx);
+            sync(app, (161..=210).rev(), cx);
+            assert_eq!(shown(app), newest_first(101..=210));
+            // The same page again, as after a reconnect without news.
+            sync(app, (161..=210).rev(), cx);
+            assert_eq!(shown(app), newest_first(101..=210));
+        });
+    }
+
+    #[gpui::test]
+    fn opening_a_thread_delivers_its_sync(cx: &mut TestAppContext) {
+        let (relay, client, dir) = connected_client_with_live_message();
+        let fixture = Fixture::with_client(cx, client, dir);
+        fixture.update(cx, |app, cx| app.spawn_fetch_messages("c1".into(), true, cx));
+        // Well before the 5 second poll would show it from the store.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            cx.run_until_parked();
+            // Scrollback can load the same messages, so look for the sync itself.
+            let synced = fixture.update(cx, |app, _| {
+                app.synced_from.contains_key("c1").then(|| shown(app))
+            });
+            if let Some(shown) = synced {
+                assert_eq!(shown, [3, 2, 1]);
+                break;
+            }
+            assert!(Instant::now() < deadline, "the synced page never arrived");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(relay);
+    }
+
     #[gpui::test]
     fn reaction_to_an_old_message_does_not_hide_what_is_between(cx: &mut TestAppContext) {
         Fixture::new(cx).update(cx, |app, cx| {
@@ -252,6 +322,11 @@ mod app {
             app.messages.insert("c1".into(), messages([5, 3]));
             app.restore_message(messages([4]).remove(0));
             assert_eq!(shown(app), [5, 4, 3]);
+
+            app.older_pages.insert("c1".into(), OlderPage::StartReached);
+            app.restore_message(messages([1]).remove(0));
+            assert_eq!(shown(app), [5, 4, 3], "2 may be missing in between");
+            assert!(app.older_pages.is_empty(), "so 1 is paged in again");
         });
     }
 

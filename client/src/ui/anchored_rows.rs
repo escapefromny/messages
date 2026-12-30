@@ -24,16 +24,19 @@ impl ScrollAnchor {
         self.skip.set(true);
     }
 
-    /// Returns how far to move `offset` so that the first visible row stays where it was.
+    /// Returns how far to move `offset` so that the first row starting in view stays where it was,
+    /// or else the row that fills the view.
     fn shift(&self, tops: Vec<(String, Pixels)>, offset: Pixels, max_offset: Pixels) -> Pixels {
         let previous = self.tops.replace(tops);
         if self.skip.take() {
             return px(0.0);
         }
         let tops = self.tops.borrow();
-        let moved = previous
+        let in_view = previous.partition_point(|(_, top)| *top < -offset);
+        let (above, starting) = previous.split_at(in_view);
+        let moved = starting
             .iter()
-            .filter(|(_, top)| *top >= -offset)
+            .chain(above.iter().rev())
             .find_map(|(id, before)| {
                 let (_, after) = tops.iter().find(|(other, _)| other == id)?;
                 Some(*after - *before)

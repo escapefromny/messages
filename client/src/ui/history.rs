@@ -57,6 +57,30 @@ pub(crate) fn belongs_in_list(list: &[Message], msg: &Message) -> bool {
 }
 
 impl MessagesApp {
+    /// Drops the shown rows that a page from the phone does not vouch for, before it is applied.
+    ///
+    /// Meeting any shown row is not enough: a message pushed live can have gaps on both sides.
+    /// The page has to reach down to where the last synced page started.
+    pub(crate) fn drop_unconfirmed(&mut self, id: &str, synced: &[Message]) {
+        let previous = match synced.first() {
+            Some(newest) => self
+                .synced_from
+                .insert(id.to_owned(), newest.id.clone()),
+            None => self.synced_from.remove(id),
+        };
+        let Some(list) = self.messages.get_mut(id) else {
+            return;
+        };
+        let position = |wanted: &str| list.iter().position(|m| m.id == wanted);
+        let from = previous.and_then(|id| position(&id));
+        let reaches = synced.last().and_then(|oldest| position(&oldest.id));
+        if let Some(reaches) = reaches
+            && from.is_none_or(|from| reaches < from)
+        {
+            list.truncate(reaches + 1);
+        }
+    }
+
     /// Shows the newest page of a thread, following it when the view is at the bottom.
     pub(crate) fn apply_newest_page(
         &mut self,
@@ -125,6 +149,9 @@ impl MessagesApp {
             && belongs_in_list(list, &msg)
         {
             upsert_message_in_list(list, msg);
+        } else {
+            // It was the oldest one shown, so let it be paged in again.
+            self.older_pages.remove(&msg.conversation_id);
         }
     }
 

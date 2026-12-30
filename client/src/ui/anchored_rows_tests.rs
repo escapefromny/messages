@@ -181,3 +181,14 @@ fn another_list_starts_without_an_anchor(cx: &mut TestAppContext) {
     fixture.update(cx, |list| list.rows = rows(100..130));
     assert_eq!(fixture.scroll.offset().y, px(-200.0));
 }
+
+#[gpui::test]
+fn a_last_row_taller_than_the_viewport_does_not_move(cx: &mut TestAppContext) {
+    let tall = |first: i64| {
+        let mut list = rows(first..13);
+        list[12 - first as usize].1 = 600.0;
+        list
+    };
+    // 300px into row 12, which starts at 80px.
+    assert_holds(cx, tall(10), -380.0, tall(0), 12);
+}

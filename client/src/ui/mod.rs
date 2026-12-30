@@ -69,6 +69,9 @@ pub struct MessagesApp {
     pub(crate) older_pages: HashMap<String, history::OlderPage>,
     /// Threads showing older messages that were read offline, and may have gaps between them.
     pub(crate) paged_offline: HashSet<String>,
+    /// The newest message of the last page synced in each thread. The rows from there down have
+    /// no gaps.
+    pub(crate) synced_from: HashMap<String, String>,
     /// The newest message marked read in each thread.
     pub(crate) last_read: HashMap<String, String>,
     pub(crate) media: HashMap<String, MediaState>,
@@ -162,6 +165,7 @@ impl MessagesApp {
             messages: HashMap::new(),
             older_pages: HashMap::new(),
             paged_offline: HashSet::new(),
+            synced_from: HashMap::new(),
             last_read: HashMap::new(),
             media: HashMap::new(),
             link_previews: HashMap::new(),

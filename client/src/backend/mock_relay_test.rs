@@ -199,6 +199,7 @@ fn handle_http(
         actions.lock().expect("act").push(od.action);
         let resp_pt: Option<Vec<u8>> = match od.action {
             1 | 6 | 22 | 43 => Some(Vec::new()),
+            2 => Some(super::history_tests::history_response()),
             3 => Some(vec![0x18, 0x01]),           // SendMessageResponse { status: 1 }
             23 => Some(vec![0x10, 0x01]),          // DeleteMessageResponse { success: true }
             31 | 38 => Some(vec![0x08, 0x01]),     // SendReactionResponse { success: true }

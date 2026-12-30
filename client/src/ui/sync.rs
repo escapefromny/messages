@@ -111,14 +111,14 @@ impl MessagesApp {
         let (tx, rx) = async_channel::bounded(2);
         let id = conv_id.clone();
         std::thread::spawn(move || {
-            let _ = tx.send_blocking(client.fetch_messages(&id, PAGE_SIZE));
+            let _ = tx.send_blocking((client.fetch_messages(&id, PAGE_SIZE), false));
             // Local messages show at once; the phone's follow when this thread needs a sync.
             if let Ok(Some(synced)) = client.sync_messages(&id, PAGE_SIZE) {
-                let _ = tx.send_blocking(Ok(synced));
+                let _ = tx.send_blocking((Ok(synced), true));
             }
         });
         cx.spawn(async move |this, cx| {
-            while let Ok(res) = rx.recv().await {
+            while let Ok((res, synced)) = rx.recv().await {
                 let _ = this.update(cx, |app, cx| {
                     if app
                         .thread_loading_since
@@ -128,6 +128,9 @@ impl MessagesApp {
                         app.thread_loading_since = None;
                     }
                     if let Ok(newest) = res {
+                        if synced {
+                            app.drop_unconfirmed(&conv_id, &newest);
+                        }
                         app.apply_newest_page(conv_id.clone(), newest, scroll_on_load, cx);
                     }
                     cx.notify();
@@ -293,6 +296,10 @@ impl MessagesApp {
                 if let Some(id) = evt.payload.get("id").and_then(|v| v.as_str()) {
                     self.conversations.retain(|c| c.id != id);
                     self.messages.remove(id);
+                    self.older_pages.remove(id);
+                    self.paged_offline.remove(id);
+                    self.synced_from.remove(id);
+                    self.last_read.remove(id);
                     if self.selected_id.as_deref() == Some(id) {
                         self.selected_id = self.conversations.first().map(|c| c.id.clone());
                     }

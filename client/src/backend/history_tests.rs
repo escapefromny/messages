@@ -1,13 +1,16 @@
-use rusqlite::{Connection, params};
+use std::path::Path;
 
+use prost::Message as _;
+use rusqlite::{Connection, params};
+use tempfile::TempDir;
+
+use super::mock_relay_test::{MockRelay, TestCrypto, write_test_session_json};
 use super::*;
 
-#[test]
-fn offline_history_pages_through_local_messages() {
-    let dir = tempfile::tempdir().unwrap();
-    let client = grcs::Client::open(grcs::Config::new(dir.path())).unwrap();
-    let conn = Connection::open(dir.path().join("grcs.db")).unwrap();
-    for n in 1..=5_i64 {
+/// Stores messages of thread `c1` directly, as if they had been pushed.
+fn store_messages(dir: &Path, ids: std::ops::RangeInclusive<i64>) {
+    let conn = Connection::open(dir.join("grcs.db")).unwrap();
+    for n in ids {
         let message = grcs::Message {
             id: n.to_string(),
             tmp_id: None,
@@ -32,7 +35,55 @@ fn offline_history_pages_through_local_messages() {
         )
         .unwrap();
     }
+}
 
+#[derive(Clone, PartialEq, prost::Message)]
+struct WireMessage {
+    #[prost(string, tag = "1")]
+    id: String,
+    #[prost(int64, tag = "5")]
+    timestamp_us: i64,
+    #[prost(string, tag = "7")]
+    thread_id: String,
+}
+
+#[derive(Clone, PartialEq, prost::Message)]
+struct WirePage {
+    #[prost(message, repeated, tag = "2")]
+    messages: Vec<WireMessage>,
+}
+
+/// What the mock phone answers to a history request: messages 3, 2 and 1 of thread `c1`.
+pub(crate) fn history_response() -> Vec<u8> {
+    let message = |n: i64| WireMessage {
+        id: n.to_string(),
+        timestamp_us: n * 1000,
+        thread_id: "c1".to_owned(),
+    };
+    WirePage {
+        messages: vec![message(3), message(2), message(1)],
+    }
+    .encode_to_vec()
+}
+
+/// A client connected to a mock phone, with only message 3 of thread `c1` stored.
+pub(crate) fn connected_client_with_live_message() -> (MockRelay, grcs::Client, TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let crypto = TestCrypto::fixed();
+    write_test_session_json(dir.path(), &crypto);
+    let relay = MockRelay::start(crypto);
+    let config = grcs::Config::new(dir.path()).with_relay_url(relay.base_url());
+    let client = grcs::Client::open(config).unwrap();
+    store_messages(dir.path(), 3..=3);
+    client.connect().unwrap();
+    (relay, client, dir)
+}
+
+#[test]
+fn offline_history_pages_through_local_messages() {
+    let dir = tempfile::tempdir().unwrap();
+    let client = grcs::Client::open(grcs::Config::new(dir.path())).unwrap();
+    store_messages(dir.path(), 1..=5);
     let backend = BackendClient::embedded(client);
     assert!(backend.sync_messages("c1", 50).unwrap().is_none());
     let newest = backend.fetch_messages("c1", 2).unwrap();

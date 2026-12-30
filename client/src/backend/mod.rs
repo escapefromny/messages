@@ -3,7 +3,7 @@
 mod embedded;
 mod events;
 #[cfg(test)]
-mod history_tests;
+pub(crate) mod history_tests;
 pub(crate) mod mapper;
 #[cfg(test)]
 mod mock_relay_test;
