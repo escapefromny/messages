@@ -184,14 +184,16 @@ impl MessagesApp {
         if self.selected_message_id.as_deref() == Some(msg_id.as_str()) {
             self.selected_message_id = None;
         }
-        if let Some(conv_id) = &self.selected_id
-            && let Some(list) = self.messages.get_mut(conv_id)
-        {
-            list.retain(|m| m.id != msg_id);
-        }
+        let removed = self
+            .selected_id
+            .as_ref()
+            .and_then(|conv_id| self.messages.get_mut(conv_id))
+            .and_then(|list| {
+                let at = list.iter().position(|m| m.id == msg_id)?;
+                Some(list.remove(at))
+            });
         cx.notify();
         let client = self.client.clone();
-        let conv_id = self.selected_id.clone();
         let (tx, rx) = async_channel::bounded(1);
         std::thread::spawn(move || {
             let res = client.delete_message(&msg_id);
@@ -202,8 +204,8 @@ impl MessagesApp {
                 let _ = this.update(cx, |app, cx| {
                     if let Err(err) = res {
                         app.error_banner = Some(format!("Delete failed: {err}"));
-                        if let Some(id) = conv_id {
-                            app.spawn_fetch_messages(id, false, cx);
+                        if let Some(msg) = removed {
+                            app.restore_message(msg);
                         }
                     }
                     cx.notify();

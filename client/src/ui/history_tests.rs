@@ -53,91 +53,168 @@ fn a_short_newest_page_is_the_whole_thread() {
 
 #[test]
 fn failed_older_page_is_retried_after_a_while() {
-    assert!(OlderPage::Loading.blocks_loading());
+    assert!(OlderPage::Loading("1".into()).blocks_loading());
     assert!(OlderPage::StartReached.blocks_loading());
     assert!(OlderPage::Failed(Instant::now()).blocks_loading());
     let long_ago = Instant::now().checked_sub(RETRY_AFTER).expect("uptime");
     assert!(!OlderPage::Failed(long_ago).blocks_loading());
 }
 
+#[test]
+fn updates_to_messages_older_than_the_list_wait_for_paging() {
+    let list = messages((151..=200).rev());
+    assert!(belongs_in_list(&list, &messages([201])[0]));
+    assert!(belongs_in_list(&list, &messages([151])[0]), "already shown");
+    assert!(!belongs_in_list(&list, &messages([10])[0]), "would hide 11..=150");
+    assert!(belongs_in_list(&[], &messages([10])[0]));
+}
+
 mod app {
-    use gpui::{TestAppContext, WindowHandle};
+    use gpui::{TestAppContext, WindowHandle, point};
     use tempfile::TempDir;
 
     use super::*;
+    use crate::api::{Conversation, DaemonEvent};
     use crate::backend::BackendClient;
     use crate::window_state::UiState;
 
-    /// An unpaired app showing thread `c1`, so nothing reaches a phone.
-    fn open_app(cx: &mut TestAppContext) -> (WindowHandle<MessagesApp>, TempDir) {
-        cx.executor().allow_parking();
-        let dir = tempfile::tempdir().expect("tempdir");
-        let client = grcs::Client::open(grcs::Config::new(dir.path())).expect("open grcs");
-        cx.update(gpui_component::init);
-        let window = cx.add_window(|window, cx| {
-            let mut app = MessagesApp::new(
-                BackendClient::embedded(client),
-                UiState::default(),
-                window,
-                cx,
-            );
-            app.selected_id = Some("c1".to_owned());
-            app.scroll_to_bottom_pending = true; // as `select_conversation` does
-            app
-        });
-        (window, dir)
+    struct Fixture {
+        window: WindowHandle<MessagesApp>,
+        _dir: TempDir,
+    }
+
+    impl Fixture {
+        /// An unpaired app showing thread `c1`, so nothing reaches a phone.
+        fn new(cx: &mut TestAppContext) -> Self {
+            cx.executor().allow_parking();
+            let dir = tempfile::tempdir().expect("tempdir");
+            let client = grcs::Client::open(grcs::Config::new(dir.path())).expect("open grcs");
+            cx.update(gpui_component::init);
+            let window = cx.add_window(|window, cx| {
+                let backend = BackendClient::embedded(client);
+                let mut app = MessagesApp::new(backend, UiState::default(), window, cx);
+                app.selected_id = Some("c1".to_owned());
+                app.conversations = vec![conversation("c1"), conversation("c2")];
+                app.scroll_to_bottom_pending = true; // as `select_conversation` does
+                app
+            });
+            Self { window, _dir: dir }
+        }
+
+        fn update<R>(
+            &self,
+            cx: &mut TestAppContext,
+            act: impl FnOnce(&mut MessagesApp, &mut Context<MessagesApp>) -> R,
+        ) -> R {
+            self.window
+                .update(cx, |app, _, cx| {
+                    let res = act(app, cx);
+                    cx.notify();
+                    res
+                })
+                .expect("window is open")
+        }
+    }
+
+    fn conversation(id: &str) -> Conversation {
+        serde_json::from_value(serde_json::json!({ "id": id })).expect("conversation")
+    }
+
+    fn page(ids: impl IntoIterator<Item = i64>, from_phone: bool) -> anyhow::Result<OlderMessages> {
+        Ok(OlderMessages {
+            messages: messages(ids),
+            from_phone,
+        })
     }
 
     fn shown(app: &MessagesApp) -> Vec<i64> {
         merged(&[], app.messages["c1"].clone())
     }
 
-    #[gpui::test]
-    fn older_page_extends_the_list_it_was_asked_for(cx: &mut TestAppContext) {
-        let (window, _dir) = open_app(cx);
-        let checked = window.update(cx, |app, _, cx| {
-            app.messages.insert("c1".into(), messages([5, 4]));
-            app.apply_older_page("c1".into(), "4", Ok(messages([3, 2])), cx);
-            assert_eq!(shown(app), [5, 4, 3, 2]);
-            assert!(app.older_pages.is_empty(), "the next page may load");
-
-            // A sync replaced the list while a page before 4 was loading.
-            app.older_pages.insert("c1".into(), OlderPage::Loading);
-            app.apply_older_page("c1".into(), "4", Ok(messages([3, 2])), cx);
-            assert_eq!(shown(app), [5, 4, 3, 2], "stale page is dropped");
-            assert!(app.older_pages.is_empty());
-        });
-        checked.expect("window is open");
+    fn newest_first(range: std::ops::RangeInclusive<i64>) -> Vec<i64> {
+        range.rev().collect()
     }
 
     #[gpui::test]
-    fn empty_older_page_is_the_start_only_while_connected(cx: &mut TestAppContext) {
-        let (window, _dir) = open_app(cx);
-        let checked = window.update(cx, |app, _, cx| {
+    fn older_page_extends_the_list_it_was_asked_for(cx: &mut TestAppContext) {
+        Fixture::new(cx).update(cx, |app, cx| {
+            app.messages.insert("c1".into(), messages([5, 4]));
+            app.apply_older_page("c1".into(), "4", page([3, 2], true), cx);
+            assert_eq!(shown(app), [5, 4, 3, 2]);
+            assert!(app.older_pages.is_empty(), "the next page may load");
+        });
+    }
+
+    #[gpui::test]
+    fn stale_older_page_is_dropped_without_touching_a_newer_request(cx: &mut TestAppContext) {
+        Fixture::new(cx).update(cx, |app, cx| {
+            app.messages.insert("c1".into(), messages([5, 4, 3]));
+            let running = OlderPage::Loading("3".into());
+            app.older_pages.insert("c1".into(), running.clone());
+            app.apply_older_page("c1".into(), "4", page([3, 2], true), cx);
+            assert_eq!(shown(app), [5, 4, 3]);
+            assert_eq!(app.older_pages["c1"], running);
+
+            app.older_pages
+                .insert("c1".into(), OlderPage::Loading("4".into()));
+            app.apply_older_page("c1".into(), "4", page([3, 2], true), cx);
+            assert!(app.older_pages.is_empty());
+        });
+    }
+
+    #[gpui::test]
+    fn empty_older_page_is_the_start_and_a_failed_one_is_not(cx: &mut TestAppContext) {
+        Fixture::new(cx).update(cx, |app, cx| {
             app.messages.insert("c1".into(), messages([1]));
-            app.health.state = "disconnected".into();
-            app.apply_older_page("c1".into(), "1", Ok(Vec::new()), cx);
-            assert!(matches!(app.older_pages["c1"], OlderPage::Failed(_)));
-
-            app.health.state = "connected".into();
-            app.apply_older_page("c1".into(), "1", Ok(Vec::new()), cx);
-            assert!(matches!(app.older_pages["c1"], OlderPage::StartReached));
-
+            app.apply_older_page("c1".into(), "1", page([], true), cx);
+            assert_eq!(app.older_pages["c1"], OlderPage::StartReached);
             app.apply_older_page("c1".into(), "1", Err(anyhow::anyhow!("offline")), cx);
             assert!(matches!(app.older_pages["c1"], OlderPage::Failed(_)));
         });
-        checked.expect("window is open");
+    }
+
+    #[gpui::test]
+    fn pages_read_offline_are_dropped_once_connected(cx: &mut TestAppContext) {
+        Fixture::new(cx).update(cx, |app, cx| {
+            // 101..=150 are not stored, so the offline page skips them.
+            app.messages.insert("c1".into(), messages((151..=200).rev()));
+            app.apply_older_page("c1".into(), "151", page((51..=100).rev(), false), cx);
+            app.health.state = "reconnecting".into();
+            app.apply_newest_page("c1".into(), messages((151..=200).rev()), false, cx);
+            assert_eq!(shown(app).len(), 100, "still readable offline");
+
+            app.health.state = "connected".into();
+            app.apply_newest_page("c1".into(), messages((151..=200).rev()), false, cx);
+            assert_eq!(shown(app), newest_first(151..=200));
+            assert!(app.paged_offline.is_empty());
+        });
+    }
+
+    #[gpui::test]
+    fn reaction_to_an_old_message_does_not_hide_what_is_between(cx: &mut TestAppContext) {
+        Fixture::new(cx).update(cx, |app, cx| {
+            app.messages.insert("c1".into(), messages((151..=200).rev()));
+            let event = |n: i64| DaemonEvent {
+                seq: 1,
+                kind: "message".into(),
+                timestamp: String::new(),
+                payload: serde_json::to_value(messages([n])).expect("payload"),
+            };
+            app.handle_daemon_event(event(10), cx);
+            assert_eq!(shown(app), newest_first(151..=200));
+            app.handle_daemon_event(event(201), cx);
+            assert_eq!(shown(app), newest_first(151..=201));
+        });
     }
 
     #[gpui::test]
     fn synced_history_follows_the_bottom_and_allows_paging_again(cx: &mut TestAppContext) {
-        let (window, _dir) = open_app(cx);
-        let checked = window.update(cx, |app, _, cx| {
+        Fixture::new(cx).update(cx, |app, cx| {
             app.messages.insert("c1".into(), messages([10]));
             app.older_pages.insert("c1".into(), OlderPage::StartReached);
             app.scroll_to_bottom_pending = false;
             app.apply_newest_page("c1".into(), messages((1..=10).rev()), false, cx);
-            assert_eq!(shown(app), (1..=10).rev().collect::<Vec<_>>());
+            assert_eq!(shown(app), newest_first(1..=10));
             assert!(app.scroll_to_bottom_pending);
             assert!(app.older_pages.is_empty());
 
@@ -145,6 +222,53 @@ mod app {
             app.apply_newest_page("c1".into(), messages((1..=10).rev()), false, cx);
             assert!(!app.scroll_to_bottom_pending, "an unchanged page does not scroll");
         });
-        checked.expect("window is open");
+    }
+
+    #[gpui::test]
+    fn only_the_visible_thread_is_marked_read_and_again_for_news(cx: &mut TestAppContext) {
+        Fixture::new(cx).update(cx, |app, cx| {
+            app.conversations[0].unread = true;
+            app.conversations[1].unread = true;
+            app.apply_newest_page("c1".into(), messages([1]), false, cx);
+            assert!(!app.conversations[0].unread);
+            assert_eq!(app.last_read["c1"], "1");
+
+            // The sync brings a message that arrived while the app was closed.
+            app.apply_newest_page("c1".into(), messages([2, 1]), false, cx);
+            assert_eq!(app.last_read["c1"], "2");
+
+            app.apply_newest_page("c2".into(), messages([1]), false, cx);
+            assert!(app.conversations[1].unread, "its sync finished after leaving it");
+            app.selected_id = Some("c2".into());
+            app.composing_new = true;
+            app.apply_newest_page("c2".into(), messages([1]), false, cx);
+            assert!(app.conversations[1].unread, "hidden by the new message pane");
+        });
+    }
+
+    #[gpui::test]
+    fn failed_delete_puts_the_message_back(cx: &mut TestAppContext) {
+        Fixture::new(cx).update(cx, |app, _| {
+            app.messages.insert("c1".into(), messages([5, 3]));
+            app.restore_message(messages([4]).remove(0));
+            assert_eq!(shown(app), [5, 4, 3]);
+        });
+    }
+
+    #[gpui::test]
+    fn drawing_near_the_top_asks_for_older_messages(cx: &mut TestAppContext) {
+        let fixture = Fixture::new(cx);
+        fixture.update(cx, |app, _| {
+            app.messages.insert("c1".into(), messages((1..=200).rev()));
+            app.scroll_to_bottom_pending = true;
+        });
+        fixture.update(cx, |_, _| {});
+        fixture.update(cx, |app, _| {
+            assert!(app.older_pages.is_empty(), "at the bottom");
+            app.scroll_handle.set_offset(point(px(0.0), px(-100.0)));
+        });
+        fixture.update(cx, |app, _| {
+            assert!(app.older_pages.contains_key("c1"));
+        });
     }
 }

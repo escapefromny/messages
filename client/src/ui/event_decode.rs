@@ -88,7 +88,7 @@ pub(crate) fn extract_deleted_message_id(payload: &Value) -> Option<&str> {
         .filter(|s| !s.is_empty())
 }
 
-fn matches_incoming_message(existing: &Message, incoming: &Message) -> bool {
+pub(crate) fn matches_incoming_message(existing: &Message, incoming: &Message) -> bool {
     existing.id == incoming.id
         || (!incoming.tmp_id.is_empty()
             && (existing.id == incoming.tmp_id || existing.tmp_id == incoming.tmp_id))

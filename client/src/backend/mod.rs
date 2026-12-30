@@ -18,6 +18,14 @@ use crate::api::{
 use crate::config::Config;
 use crate::http::{HttpClient, spawn_sse_stream};
 
+/// A page of older messages, newest first.
+#[derive(Debug)]
+pub struct OlderMessages {
+    pub messages: Vec<Message>,
+    /// Whether the phone returned them. Local messages may have gaps between them.
+    pub from_phone: bool,
+}
+
 #[derive(Debug, Clone)]
 pub enum BackendClient {
     Embedded(EmbeddedBackend),
@@ -91,16 +99,19 @@ impl BackendClient {
         }
     }
 
-    /// Returns the messages before `oldest`, or none at the start of the thread. The remote
-    /// daemon has no paging, so it never has any.
+    /// Returns the messages before `oldest`, or none at the start of the thread. A remote daemon
+    /// has no paging, so there it always looks like the start.
     pub fn fetch_older_messages(
         &self,
         oldest: &Message,
         count: usize,
-    ) -> anyhow::Result<Vec<Message>> {
+    ) -> anyhow::Result<OlderMessages> {
         match self {
             Self::Embedded(e) => e.fetch_older_messages(oldest, count),
-            Self::Remote(_) => Ok(Vec::new()),
+            Self::Remote(_) => Ok(OlderMessages {
+                messages: Vec::new(),
+                from_phone: true,
+            }),
         }
     }
 

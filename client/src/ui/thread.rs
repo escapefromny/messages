@@ -10,6 +10,7 @@ use gpui_component::skeleton::Skeleton;
 use crate::api::Conversation;
 use crate::title_bar;
 use crate::ui::MessagesApp;
+use crate::ui::anchored_rows::AnchoredRows;
 use crate::ui::bubble::render_bubble;
 use crate::ui::composer::render_composer;
 use crate::ui::event_decode::{BannerTone, status_banner_spec};
@@ -187,7 +188,13 @@ fn render_messages(
         .and_then(|c| app.messages.get(&c.id))
         .map(Vec::as_slice)
         .unwrap_or(&[]);
-    let mut items: Vec<gpui::AnyElement> = Vec::with_capacity(msgs.len() * 2);
+    let mut rows = AnchoredRows::new(&app.scroll_anchor, &app.scroll_handle)
+        .min_h_full()
+        .w_full()
+        .flex()
+        .flex_col()
+        .justify_end()
+        .gap(px(8.0));
     let mut prev_ts_ms: Option<i64> = None;
     let total = msgs.len();
     for (idx, msg) in msgs.iter().rev().enumerate() {
@@ -196,7 +203,7 @@ fn render_messages(
             Some(prev) => msg.timestamp_ms - prev >= TIME_DIVIDER_GAP_MS,
         };
         if show_divider {
-            items.push(
+            rows.push_unanchored(
                 div()
                     .w_full()
                     .py(px(6.0))
@@ -204,14 +211,14 @@ fn render_messages(
                     .justify_center()
                     .text_size(px(11.0))
                     .text_color(p.muted_fg)
-                    .child(format_thread_divider(msg.timestamp_ms))
-                    .into_any_element(),
+                    .child(format_thread_divider(msg.timestamp_ms)),
             );
         }
         prev_ts_ms = Some(msg.timestamp_ms);
         if msg.is_system {
             if !msg.text.is_empty() {
-                items.push(
+                rows.push(
+                    &msg.id,
                     div()
                         .w_full()
                         .py(px(6.0))
@@ -219,44 +226,35 @@ fn render_messages(
                         .justify_center()
                         .text_size(px(12.5))
                         .text_color(p.muted_fg)
-                        .child(msg.text.clone())
-                        .into_any_element(),
+                        .child(msg.text.clone()),
                 );
             }
             continue;
         }
         let is_last = idx + 1 == total;
-        items.push(render_bubble(app, msg, is_group, is_last, cx).into_any_element());
+        rows.push(&msg.id, render_bubble(app, msg, is_group, is_last, cx));
     }
 
-    let inner = div()
-        .min_h_full()
-        .w_full()
-        .flex()
-        .flex_col()
-        .justify_end()
-        .gap(px(8.0))
-        .children(items)
-        .when(active.is_some() && msgs.is_empty(), |el| {
-            let conv = active.expect("checked is_some");
-            let loaded = app.messages.contains_key(&conv.id);
-            if loaded {
-                el.child(
-                    div()
-                        .text_size(px(13.0))
-                        .text_color(p.muted_fg)
-                        .child("No messages yet."),
-                )
-            } else if app.show_thread_skeleton(&conv.id) {
-                let rows = [
-                    (false, 220.0),
-                    (true, 180.0),
-                    (false, 260.0),
-                    (true, 140.0),
-                    (false, 200.0),
-                    (true, 240.0),
-                ];
-                el.children(rows.into_iter().map(|(from_me, width)| {
+    if let Some(conv) = active
+        && msgs.is_empty()
+    {
+        if app.messages.contains_key(&conv.id) {
+            rows.push_unanchored(
+                div()
+                    .text_size(px(13.0))
+                    .text_color(p.muted_fg)
+                    .child("No messages yet."),
+            );
+        } else if app.show_thread_skeleton(&conv.id) {
+            for (from_me, width) in [
+                (false, 220.0),
+                (true, 180.0),
+                (false, 260.0),
+                (true, 140.0),
+                (false, 200.0),
+                (true, 240.0),
+            ] {
+                rows.push_unanchored(
                     div()
                         .w_full()
                         .flex()
@@ -268,12 +266,11 @@ fn render_messages(
                                 .h(px(36.0))
                                 .rounded(px(12.0))
                                 .bg(p.card_bg),
-                        )
-                }))
-            } else {
-                el
+                        ),
+                );
             }
-        });
+        }
+    }
 
     div()
         .id("message-scroll")
@@ -285,5 +282,5 @@ fn render_messages(
         .px(px(20.0))
         .pt(px(14.0))
         .pb(px(92.0))
-        .child(app.scroll_anchor.wrap(&app.scroll_handle, inner))
+        .child(rows)
 }

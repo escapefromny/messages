@@ -9,7 +9,7 @@ use crate::ui::event_decode::{
     apply_status_payload, decode_one_or_many, extract_deleted_message_id,
     resolve_preview_fetch_url, upsert_message_in_list,
 };
-use crate::ui::history::PAGE_SIZE;
+use crate::ui::history::{PAGE_SIZE, belongs_in_list};
 use crate::ui::{LinkPreviewState, MediaState, MessagesApp};
 
 impl MessagesApp {
@@ -315,6 +315,9 @@ impl MessagesApp {
                         let is_active = self.selected_id.as_deref() == Some(conv_id.as_str());
                         let near_bottom = self.is_near_bottom();
                         let list = self.messages.entry(conv_id).or_default();
+                        if !belongs_in_list(list, &msg) {
+                            continue;
+                        }
                         if upsert_message_in_list(list, msg) && is_active && near_bottom {
                             self.scroll_to_bottom_pending = true;
                         }

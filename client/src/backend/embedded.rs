@@ -7,6 +7,7 @@ use anyhow::Context;
 use crate::api::{
     Contact, Conversation, DaemonEvent, Health, LinkPreview, Message, SendMessageResult,
 };
+use crate::backend::OlderMessages;
 use crate::backend::events::spawn_embedded_event_stream;
 use crate::backend::mapper::{
     map_contact, map_health, map_link_preview, map_message, map_thread,
@@ -82,13 +83,23 @@ impl EmbeddedBackend {
         &self,
         oldest: &Message,
         count: usize,
-    ) -> anyhow::Result<Vec<Message>> {
+    ) -> anyhow::Result<OlderMessages> {
+        let thread_id = &oldest.conversation_id;
         let page = grcs::Page::before(count, oldest.timestamp_ms, &oldest.id);
-        let msgs = self
-            .client
-            .get_messages(&oldest.conversation_id, page)
-            .context("fetch older messages")?;
-        Ok(msgs.into_iter().map(map_message).collect())
+        let (msgs, from_phone) = match self.client.sync_older_messages(thread_id, page.clone()) {
+            Ok(msgs) => (msgs, true),
+            Err(grcs::Error::NotConnected) => {
+                let local = self.client.get_messages(thread_id, page)?;
+                // Only the phone knows whether the thread really starts here.
+                anyhow::ensure!(!local.is_empty(), "no older messages stored, and offline");
+                (local, false)
+            }
+            Err(err) => return Err(err).context("fetch older messages"),
+        };
+        Ok(OlderMessages {
+            messages: msgs.into_iter().map(map_message).collect(),
+            from_phone,
+        })
     }
 
     pub fn send_message(

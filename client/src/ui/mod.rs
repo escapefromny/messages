@@ -1,6 +1,7 @@
 //! Root GPUI view wiring libadwaita appearance, backend calls, and live events.
 
 mod actions;
+mod anchored_rows;
 mod bubble;
 mod composer;
 mod context_menu;
@@ -9,12 +10,11 @@ mod format;
 mod history;
 mod links;
 mod new_message;
-mod scroll_anchor;
 mod sidebar;
 mod sync;
 mod thread;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -67,6 +67,10 @@ pub struct MessagesApp {
     pub(crate) draft_recipients: Vec<DraftRecipient>,
     pub(crate) messages: HashMap<String, Vec<Message>>,
     pub(crate) older_pages: HashMap<String, history::OlderPage>,
+    /// Threads showing older messages that were read offline, and may have gaps between them.
+    pub(crate) paged_offline: HashSet<String>,
+    /// The newest message marked read in each thread.
+    pub(crate) last_read: HashMap<String, String>,
     pub(crate) media: HashMap<String, MediaState>,
     pub(crate) link_previews: HashMap<String, LinkPreviewState>,
     pub(crate) selected_message_id: Option<String>,
@@ -76,7 +80,7 @@ pub struct MessagesApp {
     pub(crate) loading: bool,
     pub(crate) error_banner: Option<String>,
     pub(crate) scroll_handle: ScrollHandle,
-    pub(crate) scroll_anchor: scroll_anchor::ScrollAnchor,
+    pub(crate) scroll_anchor: anchored_rows::ScrollAnchor,
     pub(crate) scroll_to_bottom_pending: bool,
     pub(crate) thread_loading_since: Option<(String, Instant)>,
     pub(crate) sidebar_width: f32,
@@ -157,6 +161,8 @@ impl MessagesApp {
             draft_recipients: Vec::new(),
             messages: HashMap::new(),
             older_pages: HashMap::new(),
+            paged_offline: HashSet::new(),
+            last_read: HashMap::new(),
             media: HashMap::new(),
             link_previews: HashMap::new(),
             selected_message_id: None,
@@ -166,7 +172,7 @@ impl MessagesApp {
             loading: true,
             error_banner: None,
             scroll_handle: ScrollHandle::new(),
-            scroll_anchor: scroll_anchor::ScrollAnchor::default(),
+            scroll_anchor: anchored_rows::ScrollAnchor::default(),
             scroll_to_bottom_pending: false,
             thread_loading_since: None,
             sidebar_width: ui_state.sidebar_width,
@@ -346,7 +352,7 @@ impl Render for MessagesApp {
         if self.scroll_to_bottom_pending {
             self.scroll_to_bottom_pending = false;
             self.scroll_handle.scroll_to_bottom();
-            self.scroll_anchor.release();
+            self.scroll_anchor.skip_next_frame();
         } else {
             self.load_older_if_near_top(cx);
         }

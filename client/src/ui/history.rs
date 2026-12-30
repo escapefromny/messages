@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 use gpui::{Context, px};
 
 use crate::api::Message;
+use crate::backend::OlderMessages;
 use crate::ui::MessagesApp;
+use crate::ui::event_decode::{matches_incoming_message, upsert_message_in_list};
 
 pub(crate) const PAGE_SIZE: usize = 50;
 
@@ -14,17 +16,18 @@ const LOAD_OLDER_WITHIN: f32 = 600.0;
 const RETRY_AFTER: Duration = Duration::from_secs(10);
 
 /// Why the next older page of a thread is not being asked for.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum OlderPage {
-    Loading,
+    /// The page before this message was asked for.
+    Loading(String),
     StartReached,
     Failed(Instant),
 }
 
 impl OlderPage {
-    fn blocks_loading(self) -> bool {
+    fn blocks_loading(&self) -> bool {
         match self {
-            Self::Loading | Self::StartReached => true,
+            Self::Loading(_) | Self::StartReached => true,
             Self::Failed(at) => at.elapsed() < RETRY_AFTER,
         }
     }
@@ -44,6 +47,15 @@ pub(crate) fn merge_newest_page(current: &[Message], mut newest: Vec<Message>) -
     newest
 }
 
+/// Whether an updated message can be shown in `list` (newest first) without hiding a gap.
+///
+/// An update to a message older than the list, such as a reaction, waits until it is paged in.
+pub(crate) fn belongs_in_list(list: &[Message], msg: &Message) -> bool {
+    list.last()
+        .is_none_or(|oldest| msg.timestamp_ms >= oldest.timestamp_ms)
+        || list.iter().any(|m| matches_incoming_message(m, msg))
+}
+
 impl MessagesApp {
     /// Shows the newest page of a thread, following it when the view is at the bottom.
     pub(crate) fn apply_newest_page(
@@ -53,15 +65,9 @@ impl MessagesApp {
         scroll_on_load: bool,
         cx: &mut Context<Self>,
     ) {
-        if let Some(latest) = newest.first()
-            && let Some(conv) = self.conversations.iter_mut().find(|c| c.id == id)
-            && conv.unread
-        {
-            conv.unread = false;
-            let (client, conv_id, latest) = (self.client.clone(), id.clone(), latest.id.clone());
-            std::thread::spawn(move || {
-                let _ = client.mark_read(&conv_id, &latest);
-            });
+        let visible = self.selected_id.as_deref() == Some(id.as_str()) && !self.composing_new;
+        if visible {
+            self.mark_shown_read(&id, &newest);
         }
         self.ensure_media_for_messages(&newest, cx);
         self.ensure_link_previews_for_messages(&newest, cx);
@@ -69,7 +75,13 @@ impl MessagesApp {
         let current = self.messages.get(&id);
         let was_uncached = current.is_none();
         let current = current.map_or(&[][..], Vec::as_slice);
-        let merged = merge_newest_page(current, newest);
+        // Once the phone can be asked again, pages read offline are loaded again without gaps.
+        let reload = self.health.state == "connected" && self.paged_offline.remove(&id);
+        let merged = if reload {
+            newest
+        } else {
+            merge_newest_page(current, newest)
+        };
         let has_new = current.first().map(|m| &m.id) != merged.first().map(|m| &m.id);
         let oldest_changed = current.last().map(|m| &m.id) != merged.last().map(|m| &m.id);
 
@@ -85,6 +97,37 @@ impl MessagesApp {
         self.messages.insert(id, merged);
     }
 
+    /// Tells the phone that the newest message was seen, once for each message that brings news.
+    fn mark_shown_read(&mut self, id: &str, newest: &[Message]) {
+        let Some(latest) = newest.first() else {
+            return;
+        };
+        let Some(conv) = self.conversations.iter_mut().find(|c| c.id == id) else {
+            return;
+        };
+        // A sync can bring newer messages after the unread flag was already cleared.
+        let read = self.last_read.get(id);
+        let is_news = !latest.from_me && read.is_some_and(|read| *read != latest.id);
+        if !conv.unread && !is_news {
+            return;
+        }
+        conv.unread = false;
+        self.last_read.insert(id.to_owned(), latest.id.clone());
+        let (client, conv_id, latest) = (self.client.clone(), id.to_owned(), latest.id.clone());
+        std::thread::spawn(move || {
+            let _ = client.mark_read(&conv_id, &latest);
+        });
+    }
+
+    /// Puts back a message whose deletion failed.
+    pub(crate) fn restore_message(&mut self, msg: Message) {
+        if let Some(list) = self.messages.get_mut(&msg.conversation_id)
+            && belongs_in_list(list, &msg)
+        {
+            upsert_message_in_list(list, msg);
+        }
+    }
+
     /// Loads the page above the oldest shown message once the view gets close to it.
     pub(crate) fn load_older_if_near_top(&mut self, cx: &mut Context<Self>) {
         if self.composing_new || self.scroll_handle.offset().y < px(-LOAD_OLDER_WITHIN) {
@@ -93,13 +136,14 @@ impl MessagesApp {
         let Some(id) = self.selected_id.clone() else {
             return;
         };
-        if self.older_pages.get(&id).is_some_and(|p| p.blocks_loading()) {
+        if self.older_pages.get(&id).is_some_and(OlderPage::blocks_loading) {
             return;
         }
         let Some(oldest) = self.messages.get(&id).and_then(|m| m.last()).cloned() else {
             return;
         };
-        self.older_pages.insert(id.clone(), OlderPage::Loading);
+        self.older_pages
+            .insert(id.clone(), OlderPage::Loading(oldest.id.clone()));
 
         let client = self.client.clone();
         let (tx, rx) = async_channel::bounded(1);
@@ -122,33 +166,30 @@ impl MessagesApp {
         &mut self,
         id: String,
         before_id: &str,
-        res: anyhow::Result<Vec<Message>>,
+        res: anyhow::Result<OlderMessages>,
         cx: &mut Context<Self>,
     ) {
         let oldest = self.messages.get(&id).and_then(|m| m.last());
         if oldest.is_none_or(|m| m.id != before_id) {
-            // The list changed underneath, so this page no longer continues it.
-            self.older_pages.remove(&id);
+            // The list changed underneath, so this page no longer continues it. By now another
+            // request may be running, which keeps its state.
+            if self.older_pages.get(&id) == Some(&OlderPage::Loading(before_id.to_owned())) {
+                self.older_pages.remove(&id);
+            }
             return;
         }
         match res {
-            Ok(older) if older.is_empty() => {
-                // Offline, an empty page only means that nothing older is stored here.
-                let next = if self.health.state == "connected" {
-                    OlderPage::StartReached
-                } else {
-                    OlderPage::Failed(Instant::now())
-                };
-                self.older_pages.insert(id, next);
+            Ok(older) if older.messages.is_empty() => {
+                self.older_pages.insert(id, OlderPage::StartReached);
             }
             Ok(older) => {
-                self.ensure_media_for_messages(&older, cx);
-                self.ensure_link_previews_for_messages(&older, cx);
+                self.ensure_media_for_messages(&older.messages, cx);
+                self.ensure_link_previews_for_messages(&older.messages, cx);
                 self.older_pages.remove(&id);
-                if self.selected_id.as_deref() == Some(id.as_str()) {
-                    self.scroll_anchor.hold();
+                if !older.from_phone {
+                    self.paged_offline.insert(id.clone());
                 }
-                self.messages.entry(id).or_default().extend(older);
+                self.messages.entry(id).or_default().extend(older.messages);
             }
             Err(_) => {
                 self.older_pages
