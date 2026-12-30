@@ -2,6 +2,8 @@
 
 mod embedded;
 mod events;
+#[cfg(test)]
+mod history_tests;
 pub(crate) mod mapper;
 #[cfg(test)]
 mod mock_relay_test;
@@ -73,6 +75,32 @@ impl BackendClient {
         match self {
             Self::Embedded(e) => e.fetch_messages(conv_id, count),
             Self::Remote(r) => r.fetch_messages(conv_id, count),
+        }
+    }
+
+    /// Fetches the newest messages from the phone if this thread needs it (see
+    /// [`grcs::Client::sync_messages`]). A remote daemon does its own syncing.
+    pub fn sync_messages(
+        &self,
+        conv_id: &str,
+        count: usize,
+    ) -> anyhow::Result<Option<Vec<Message>>> {
+        match self {
+            Self::Embedded(e) => e.sync_messages(conv_id, count),
+            Self::Remote(_) => Ok(None),
+        }
+    }
+
+    /// Returns the messages before `oldest`, or none at the start of the thread. The remote
+    /// daemon has no paging, so it never has any.
+    pub fn fetch_older_messages(
+        &self,
+        oldest: &Message,
+        count: usize,
+    ) -> anyhow::Result<Vec<Message>> {
+        match self {
+            Self::Embedded(e) => e.fetch_older_messages(oldest, count),
+            Self::Remote(_) => Ok(Vec::new()),
         }
     }
 

@@ -66,6 +66,31 @@ impl EmbeddedBackend {
         Ok(msgs.into_iter().map(map_message).collect())
     }
 
+    pub fn sync_messages(
+        &self,
+        conv_id: &str,
+        count: usize,
+    ) -> anyhow::Result<Option<Vec<Message>>> {
+        let msgs = self
+            .client
+            .sync_messages(conv_id, count)
+            .context("sync messages")?;
+        Ok(msgs.map(|list| list.into_iter().map(map_message).collect()))
+    }
+
+    pub fn fetch_older_messages(
+        &self,
+        oldest: &Message,
+        count: usize,
+    ) -> anyhow::Result<Vec<Message>> {
+        let page = grcs::Page::before(count, oldest.timestamp_ms, &oldest.id);
+        let msgs = self
+            .client
+            .get_messages(&oldest.conversation_id, page)
+            .context("fetch older messages")?;
+        Ok(msgs.into_iter().map(map_message).collect())
+    }
+
     pub fn send_message(
         &self,
         conv_id: &str,

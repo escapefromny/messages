@@ -6,8 +6,10 @@ mod composer;
 mod context_menu;
 mod event_decode;
 mod format;
+mod history;
 mod links;
 mod new_message;
+mod scroll_anchor;
 mod sidebar;
 mod sync;
 mod thread;
@@ -64,6 +66,7 @@ pub struct MessagesApp {
     pub(crate) group_name_input: Entity<InputState>,
     pub(crate) draft_recipients: Vec<DraftRecipient>,
     pub(crate) messages: HashMap<String, Vec<Message>>,
+    pub(crate) older_pages: HashMap<String, history::OlderPage>,
     pub(crate) media: HashMap<String, MediaState>,
     pub(crate) link_previews: HashMap<String, LinkPreviewState>,
     pub(crate) selected_message_id: Option<String>,
@@ -73,6 +76,7 @@ pub struct MessagesApp {
     pub(crate) loading: bool,
     pub(crate) error_banner: Option<String>,
     pub(crate) scroll_handle: ScrollHandle,
+    pub(crate) scroll_anchor: scroll_anchor::ScrollAnchor,
     pub(crate) scroll_to_bottom_pending: bool,
     pub(crate) thread_loading_since: Option<(String, Instant)>,
     pub(crate) sidebar_width: f32,
@@ -152,6 +156,7 @@ impl MessagesApp {
             group_name_input,
             draft_recipients: Vec::new(),
             messages: HashMap::new(),
+            older_pages: HashMap::new(),
             media: HashMap::new(),
             link_previews: HashMap::new(),
             selected_message_id: None,
@@ -161,6 +166,7 @@ impl MessagesApp {
             loading: true,
             error_banner: None,
             scroll_handle: ScrollHandle::new(),
+            scroll_anchor: scroll_anchor::ScrollAnchor::default(),
             scroll_to_bottom_pending: false,
             thread_loading_since: None,
             sidebar_width: ui_state.sidebar_width,
@@ -340,6 +346,9 @@ impl Render for MessagesApp {
         if self.scroll_to_bottom_pending {
             self.scroll_to_bottom_pending = false;
             self.scroll_handle.scroll_to_bottom();
+            self.scroll_anchor.release();
+        } else {
+            self.load_older_if_near_top(cx);
         }
         let desired_ph = match self.active_conversation() {
             Some(c) if c.is_rcs => "RCS message",

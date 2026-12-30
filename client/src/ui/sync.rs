@@ -9,6 +9,7 @@ use crate::ui::event_decode::{
     apply_status_payload, decode_one_or_many, extract_deleted_message_id,
     resolve_preview_fetch_url, upsert_message_in_list,
 };
+use crate::ui::history::PAGE_SIZE;
 use crate::ui::{LinkPreviewState, MediaState, MessagesApp};
 
 impl MessagesApp {
@@ -107,53 +108,27 @@ impl MessagesApp {
         cx: &mut Context<Self>,
     ) {
         let client = self.client.clone();
-        let (tx, rx) = async_channel::bounded(1);
+        let (tx, rx) = async_channel::bounded(2);
         let id = conv_id.clone();
         std::thread::spawn(move || {
-            let res = client.fetch_messages(&id, 50);
-            let _ = tx.send_blocking((id, res));
+            let _ = tx.send_blocking(client.fetch_messages(&id, PAGE_SIZE));
+            // Local messages show at once; the phone's follow when this thread needs a sync.
+            if let Ok(Some(synced)) = client.sync_messages(&id, PAGE_SIZE) {
+                let _ = tx.send_blocking(Ok(synced));
+            }
         });
         cx.spawn(async move |this, cx| {
-            if let Ok((id, res)) = rx.recv().await {
+            while let Ok(res) = rx.recv().await {
                 let _ = this.update(cx, |app, cx| {
                     if app
                         .thread_loading_since
                         .as_ref()
-                        .is_some_and(|(lid, _)| lid == &id)
+                        .is_some_and(|(lid, _)| *lid == conv_id)
                     {
                         app.thread_loading_since = None;
                     }
-                    if let Ok(list) = res {
-                        let prev_latest = app
-                            .messages
-                            .get(&id)
-                            .and_then(|m| m.first())
-                            .map(|m| m.id.clone());
-                        let next_latest = list.first().map(|m| m.id.clone());
-                        let has_new = prev_latest.is_some() && next_latest != prev_latest;
-                        let was_uncached = !app.messages.contains_key(&id);
-
-                        if let Some(latest) = next_latest
-                            && let Some(conv) = app.conversations.iter_mut().find(|c| c.id == id)
-                            && conv.unread
-                        {
-                            conv.unread = false;
-                            let client = app.client.clone();
-                            let conv_id = id.clone();
-                            std::thread::spawn(move || {
-                                let _ = client.mark_read(&conv_id, &latest);
-                            });
-                        }
-                        if app.selected_id.as_deref() == Some(id.as_str())
-                            && ((scroll_on_load && was_uncached)
-                                || (scroll_on_load && app.is_near_bottom())
-                                || (has_new && app.is_near_bottom()))
-                        {
-                            app.scroll_to_bottom_pending = true;
-                        }
-                        app.ensure_media_for_messages(&list, cx);
-                        app.ensure_link_previews_for_messages(&list, cx);
-                        app.messages.insert(id, list);
+                    if let Ok(newest) = res {
+                        app.apply_newest_page(conv_id.clone(), newest, scroll_on_load, cx);
                     }
                     cx.notify();
                 });

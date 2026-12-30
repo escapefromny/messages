@@ -285,5 +285,5 @@ fn render_messages(
         .px(px(20.0))
         .pt(px(14.0))
         .pb(px(92.0))
-        .child(inner)
+        .child(app.scroll_anchor.wrap(&app.scroll_handle, inner))
 }
