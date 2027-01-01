@@ -4,6 +4,7 @@ use crate::api::{
     Attachment, BackendEvent, Contact, Conversation, Health, LinkPreview, Message, Participant,
     Reaction,
 };
+use crate::backend::preview::conversation;
 
 pub fn map_health(status: grcs::ConnectionStatus) -> Health {
     Health {
@@ -148,11 +149,12 @@ pub fn map_message(m: grcs::Message) -> Message {
 }
 
 /// Returns nothing for what the interface does not show.
-pub fn map_event(event: grcs::Event) -> Option<BackendEvent> {
+pub fn map_event(client: &grcs::Client, event: grcs::Event) -> Option<BackendEvent> {
     Some(match event {
         grcs::Event::StatusChanged(status) => BackendEvent::Status(map_health(status)),
         grcs::Event::ThreadsUpdated(threads) => {
-            BackendEvent::Conversations(threads.into_iter().map(map_thread).collect())
+            let threads = threads.into_iter();
+            BackendEvent::Conversations(threads.map(|t| conversation(client, t)).collect())
         }
         grcs::Event::ThreadDeleted { thread_id } => BackendEvent::ConversationDeleted(thread_id),
         grcs::Event::MessagesUpserted(messages) => {

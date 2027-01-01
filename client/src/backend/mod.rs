@@ -7,6 +7,7 @@ pub(crate) mod history_tests;
 pub(crate) mod mapper;
 #[cfg(test)]
 mod mock_relay_test;
+mod preview;
 #[cfg(test)]
 mod tests;
 

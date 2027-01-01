@@ -8,8 +8,9 @@ use crate::api::{
 use crate::backend::OlderMessages;
 use crate::backend::events::spawn_event_stream;
 use crate::backend::mapper::{
-    map_contact, map_health, map_link_preview, map_message, map_thread,
+    map_contact, map_health, map_link_preview, map_message,
 };
+use crate::backend::preview::conversation;
 use crate::config::Config;
 
 #[derive(Debug, Clone)]
@@ -50,7 +51,10 @@ impl BackendClient {
             before_timestamp_ms: None,
         };
         let threads = self.client.get_threads(opts).context("list threads")?;
-        Ok(threads.into_iter().map(map_thread).collect())
+        Ok(threads
+            .into_iter()
+            .map(|thread| conversation(&self.client, thread))
+            .collect())
     }
 
     pub fn fetch_messages(&self, conv_id: &str, count: usize) -> anyhow::Result<Vec<Message>> {
@@ -224,7 +228,7 @@ impl BackendClient {
             .client
             .get_or_create_group_thread(&refs, group_name)
             .context("get or create conversation")?;
-        Ok(map_thread(thread))
+        Ok(conversation(&self.client, thread))
     }
 
     pub fn fetch_link_preview(&self, target_url: &str) -> anyhow::Result<LinkPreview> {

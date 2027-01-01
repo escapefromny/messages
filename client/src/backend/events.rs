@@ -70,7 +70,7 @@ fn flush_persisted_events(
         if seq_evt.seq > *cursor {
             *cursor = seq_evt.seq;
         }
-        if let Some(evt) = map_event(seq_evt.event)
+        if let Some(evt) = map_event(client, seq_evt.event)
             && tx.send_blocking(evt).is_err()
         {
             return false;
