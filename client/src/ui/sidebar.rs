@@ -12,6 +12,7 @@ use gpui_component::skeleton::Skeleton;
 use crate::api::Conversation;
 use crate::title_bar;
 use crate::ui::format::{avatar_fg, format_sidebar_time, initials, parse_hex_color};
+use crate::ui::icons::{self, Icon};
 use crate::ui::new_message::{filter_contacts, only_digits, render_contact_row};
 use crate::ui::{MediaState, MessagesApp};
 
@@ -110,28 +111,26 @@ pub fn render_sidebar(
                 .child(
                     div()
                         .id("new-message-btn")
+                        .group(icons::BUTTON)
                         .w(px(32.0))
                         .h(px(32.0))
                         .rounded(px(7.0))
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(20.0))
-                        .line_height(px(20.0))
-                        .text_color(if app.composing_new {
-                            p.accent_bg
-                        } else {
-                            p.muted_fg
-                        })
                         .cursor_pointer()
-                        .hover(|s| s.bg(p.card_hover).text_color(p.window_fg))
+                        .hover(|s| s.bg(p.card_hover))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| {
                             cx.stop_propagation();
                         })
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.start_new_message(window, cx);
                         }))
-                        .child("✎"),
+                        .child(Icon::Compose.draw_hoverable(
+                            20.0,
+                            if app.composing_new { p.accent_bg } else { p.muted_fg },
+                            p.window_fg,
+                        )),
                 ),
         )
         .child(
@@ -150,13 +149,7 @@ pub fn render_sidebar(
                         .flex()
                         .items_center()
                         .gap(px(6.0))
-                        .child(
-                            div()
-                                .text_size(px(16.0))
-                                .line_height(px(16.0))
-                                .text_color(p.muted_fg)
-                                .child("⌕"),
-                        )
+                        .child(Icon::Search.draw(16.0, p.muted_fg))
                         .child(
                             div().flex_1().min_w_0().text_size(px(12.5)).child(
                                 Input::new(&app.search_input)
@@ -196,9 +189,7 @@ pub fn render_sidebar(
                                     .items_center()
                                     .justify_center()
                                     .bg(p.accent_fg.opacity(0.22))
-                                    .text_color(p.accent_fg)
-                                    .text_size(px(15.0))
-                                    .child("+"),
+                                    .child(Icon::Add.draw(20.0, p.accent_fg)),
                             )
                             .child(
                                 div()

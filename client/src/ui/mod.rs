@@ -8,6 +8,7 @@ mod context_menu;
 mod event_decode;
 mod format;
 mod history;
+mod icons;
 mod links;
 mod new_message;
 mod sidebar;

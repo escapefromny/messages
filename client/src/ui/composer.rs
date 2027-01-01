@@ -8,6 +8,7 @@ use gpui::{
 use gpui_component::input::Textarea;
 
 use crate::ui::MessagesApp;
+use crate::ui::icons::{self, Icon};
 
 pub fn render_composer(
     app: &MessagesApp,
@@ -17,9 +18,10 @@ pub fn render_composer(
     let p = &app.appearance.palette;
     let is_empty = app.composer_is_empty(cx);
 
-    let icon_btn = |id: &'static str, glyph: &'static str| {
+    let icon_btn = |id: &'static str, icon: Icon| {
         div()
             .id(id)
+            .group(icons::BUTTON)
             .w(px(32.0))
             .h(px(32.0))
             .rounded_full()
@@ -27,11 +29,9 @@ pub fn render_composer(
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(15.0))
-            .text_color(p.muted_fg)
             .cursor_pointer()
-            .hover(|s| s.bg(p.card_hover).text_color(p.window_fg))
-            .child(glyph)
+            .hover(|s| s.bg(p.card_hover))
+            .child(icon.draw_hoverable(20.0, p.muted_fg, p.window_fg))
     };
 
     div()
@@ -84,15 +84,13 @@ pub fn render_composer(
                     .child(
                         div()
                             .id("cancel-reply-btn")
-                            .px(px(6.0))
-                            .py(px(2.0))
+                            .group(icons::BUTTON)
+                            .p(px(3.0))
                             .rounded(px(4.0))
-                            .text_size(px(12.0))
-                            .text_color(p.muted_fg)
                             .cursor_pointer()
-                            .hover(|s| s.bg(p.card_hover).text_color(p.window_fg))
+                            .hover(|s| s.bg(p.card_hover))
                             .on_click(cx.listener(|this, _, _, cx| this.cancel_reply(cx)))
-                            .child("×"),
+                            .child(Icon::Close.draw_hoverable(14.0, p.muted_fg, p.window_fg)),
                     ),
             )
         })
@@ -107,26 +105,10 @@ pub fn render_composer(
                         .items_center()
                         .gap(px(2.0))
                         .pb(px(4.0))
-                        .child(icon_btn("btn-emoji", "☺"))
-                        .child(icon_btn("btn-sticker", "▢"))
-                        .child(
-                            div()
-                                .id("btn-gif")
-                                .w(px(32.0))
-                                .h(px(32.0))
-                                .rounded_full()
-                                .flex_shrink_0()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .text_size(px(10.0))
-                                .font_weight(gpui::FontWeight::BOLD)
-                                .text_color(p.muted_fg)
-                                .cursor_pointer()
-                                .hover(|s| s.bg(p.card_hover).text_color(p.window_fg))
-                                .child("GIF"),
-                        )
-                        .child(icon_btn("btn-attach", "📎")),
+                        .child(icon_btn("btn-emoji", Icon::Emoji))
+                        .child(icon_btn("btn-sticker", Icon::Sticker))
+                        .child(icon_btn("btn-gif", Icon::Gif))
+                        .child(icon_btn("btn-attach", Icon::Attach)),
                 )
                 .child(
                     div()
@@ -159,16 +141,15 @@ pub fn render_composer(
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .line_height(px(16.0))
-                                .pb(px(2.0))
-                                .text_size(px(16.0))
-                                .text_color(if is_empty { p.muted_fg } else { p.accent_bg })
                                 .cursor_pointer()
                                 .hover(|s| s.bg(p.card_hover))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.send_draft(window, cx);
                                 }))
-                                .child("➤"),
+                                .child(Icon::Send.draw(
+                                    20.0,
+                                    if is_empty { p.muted_fg } else { p.accent_bg },
+                                )),
                         ),
                 ),
         )

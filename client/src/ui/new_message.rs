@@ -10,6 +10,7 @@ use gpui_component::input::Input;
 use crate::api::Contact;
 use crate::title_bar;
 use crate::ui::format::{avatar_fg, initials, parse_hex_color};
+use crate::ui::icons::{self, Icon};
 use crate::ui::{MediaState, MessagesApp};
 
 pub fn filter_contacts<'a>(contacts: &'a [Contact], query: &str) -> Vec<&'a Contact> {
@@ -68,15 +69,13 @@ pub fn render_new_message_pane(
                 .child(
                     div()
                         .id(SharedString::from(format!("rm-chip-{idx}")))
-                        .text_size(px(12.5))
-                        .text_color(p.muted_fg)
+                        .group(icons::BUTTON)
                         .cursor_pointer()
-                        .hover(|s| s.text_color(p.window_fg))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.remove_draft_recipient(idx, cx);
                         }))
-                        .child("×"),
+                        .child(Icon::Close.draw_hoverable(12.0, p.muted_fg, p.window_fg)),
                 )
                 .into_any_element()
         })
@@ -151,6 +150,7 @@ pub fn render_new_message_pane(
                 .child(
                     div()
                         .id("contact-picker-toggle")
+                        .group(icons::BUTTON)
                         .w(px(30.0))
                         .h(px(30.0))
                         .rounded_full()
@@ -159,21 +159,18 @@ pub fn render_new_message_pane(
                         .justify_center()
                         .border_1()
                         .border_color(p.card_border)
-                        .text_size(px(18.0))
-                        .line_height(px(18.0))
-                        .text_color(if show_picker {
-                            p.accent_bg
-                        } else {
-                            p.muted_fg
-                        })
                         .cursor_pointer()
-                        .hover(|s| s.bg(p.card_hover).text_color(p.window_fg))
+                        .hover(|s| s.bg(p.card_hover))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.show_contact_picker = !this.show_contact_picker;
                             cx.notify();
                         }))
-                        .child("+"),
+                        .child(Icon::Add.draw_hoverable(
+                            18.0,
+                            if show_picker { p.accent_bg } else { p.muted_fg },
+                            p.window_fg,
+                        )),
                 ),
         )
         .when(is_group_draft, |el| {

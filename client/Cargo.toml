@@ -36,7 +36,8 @@ aes = "0.8"
 base64 = "0.22"
 cipher = "0.4"
 ctr = "0.9"
-gpui = { version = "0.3", features = ["test-support"] }
+# bench-support is what lets a test read the colors a frame was painted with.
+gpui = { version = "0.3", features = ["bench-support", "test-support"] }
 hex = "0.4"
 hmac = "0.12"
 p256 = { version = "0.13", features = ["ecdsa"] }
