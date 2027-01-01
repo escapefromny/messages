@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use crate::api::BackendEvent;
-use crate::backend::mapper::map_sequenced_event;
+use crate::backend::mapper::map_event;
 
 /// Starts relay synchronization when paired, replays persisted `grcs` events strictly after
 /// `initial_since`, and streams subsequent live events as `BackendEvent`s until dropped.
@@ -70,10 +70,10 @@ fn flush_persisted_events(
         if seq_evt.seq > *cursor {
             *cursor = seq_evt.seq;
         }
-        for evt in map_sequenced_event(seq_evt) {
-            if tx.send_blocking(evt).is_err() {
-                return false;
-            }
+        if let Some(evt) = map_event(seq_evt.event)
+            && tx.send_blocking(evt).is_err()
+        {
+            return false;
         }
     }
     !tx.is_closed()

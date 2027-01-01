@@ -9,7 +9,7 @@ mod bubble;
 mod composer;
 mod context_menu;
 mod drafts;
-mod event_decode;
+mod events;
 mod format;
 mod history;
 mod icons;
@@ -20,6 +20,7 @@ mod sync;
 #[cfg(test)]
 mod test_app;
 mod thread;
+mod updates;
 
 use std::collections::HashMap;
 use std::sync::Arc;

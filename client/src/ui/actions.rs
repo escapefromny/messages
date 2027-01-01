@@ -104,7 +104,6 @@ impl MessagesApp {
             let res = if attachments.is_empty() {
                 client
                     .send_message(&id, &text, reply_to_id)
-                    .map(|_| ())
                     .map_err(|err| (Vec::new(), err))
             } else {
                 send_each(attachments, &text, reply_to_id, |input| {

@@ -3,7 +3,7 @@
 use anyhow::Context;
 
 use crate::api::{
-    BackendEvent, Contact, Conversation, Health, LinkPreview, Message, SendMessageResult,
+    BackendEvent, Contact, Conversation, Health, LinkPreview, Message,
 };
 use crate::backend::OlderMessages;
 use crate::backend::events::spawn_event_stream;
@@ -106,19 +106,15 @@ impl BackendClient {
         conv_id: &str,
         text: &str,
         reply_to_id: Option<&str>,
-    ) -> anyhow::Result<SendMessageResult> {
+    ) -> anyhow::Result<()> {
         let mut opts = grcs::SendOptions::default();
         if let Some(reply_id) = reply_to_id.map(str::trim).filter(|s| !s.is_empty()) {
             opts.reply_to_message_id = Some(reply_id.to_owned());
         }
-        let sent = self
-            .client
+        self.client
             .send_text(conv_id, text, opts)
             .context("send text message")?;
-        Ok(SendMessageResult {
-            tmp_id: sent.id,
-            status: sent.status.as_str().to_owned(),
-        })
+        Ok(())
     }
 
     pub fn send_attachment(

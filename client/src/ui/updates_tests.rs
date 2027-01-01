@@ -1,44 +1,8 @@
-use serde_json::json;
-
 use super::*;
-use crate::api::{Conversation, LinkPreview};
+use crate::api::LinkPreview;
 
 #[test]
-fn decodes_single_and_array_payloads_and_deleted_ids() {
-    let single_convs: Vec<Conversation> =
-        decode_one_or_many(json!({"id": "c1", "name": "One"}));
-    assert_eq!(single_convs.len(), 1);
-    assert_eq!(single_convs[0].id, "c1");
-
-    let array_msgs: Vec<Message> = decode_one_or_many(json!([
-        {"id": "m1", "conversation_id": "c1", "text": "a"},
-        {"id": "m2", "conversation_id": "c1", "text": "b"}
-    ]));
-    assert_eq!(array_msgs.len(), 2);
-    assert_eq!(array_msgs[1].id, "m2");
-
-    assert_eq!(
-        extract_deleted_message_id(&json!({"id": "remote-del-1"})),
-        Some("remote-del-1")
-    );
-    assert_eq!(
-        extract_deleted_message_id(&json!({"message_id": "emb-del-2"})),
-        Some("emb-del-2")
-    );
-}
-
-#[test]
-fn clears_account_on_unpaired_and_maps_disconnected_banner() {
-    let mut health = Health {
-        state: "connected".into(),
-        detail: String::new(),
-        account: "user@example.com".into(),
-        latest_seq: 5,
-    };
-    apply_status_payload(&mut health, &json!({"state": "unpaired", "detail": ""}));
-    assert_eq!(health.state, "unpaired");
-    assert_eq!(health.account, "");
-
+fn only_states_with_something_to_say_have_a_banner() {
     let disc = status_banner_spec("disconnected").unwrap();
     assert!(disc.label.contains("Offline"));
     assert!(!disc.show_takeover);

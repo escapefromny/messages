@@ -1,9 +1,7 @@
 //! Pure domain DTO mappers translating `grcs` models into UI `api` models.
 
-use serde_json::{Value, json};
-
 use crate::api::{
-    Attachment, Contact, Conversation, BackendEvent, Health, LinkPreview, Message, Participant,
+    Attachment, BackendEvent, Contact, Conversation, Health, LinkPreview, Message, Participant,
     Reaction,
 };
 
@@ -12,7 +10,6 @@ pub fn map_health(status: grcs::ConnectionStatus) -> Health {
         state: status.state.as_str().to_owned(),
         detail: status.detail.unwrap_or_default(),
         account: status.account.unwrap_or_default(),
-        latest_seq: status.latest_seq,
     }
 }
 
@@ -150,105 +147,21 @@ pub fn map_message(m: grcs::Message) -> Message {
     }
 }
 
-pub fn map_sequenced_event(seq_evt: grcs::SequencedEvent) -> Vec<BackendEvent> {
-    let seq = seq_evt.seq;
-    let timestamp = format_utc_millis(seq_evt.timestamp_ms);
-    match seq_evt.event {
-        grcs::Event::StatusChanged(status) => vec![BackendEvent {
-            seq,
-            kind: "status".to_owned(),
-            timestamp,
-            payload: serde_json::to_value(map_health(status)).unwrap_or(Value::Null),
-        }],
-        grcs::Event::ThreadsUpdated(threads) => threads
-            .into_iter()
-            .map(|t| BackendEvent {
-                seq,
-                kind: "conversation".to_owned(),
-                timestamp: timestamp.clone(),
-                payload: serde_json::to_value(map_thread(t)).unwrap_or(Value::Null),
-            })
-            .collect(),
-        grcs::Event::ThreadDeleted { thread_id } => vec![BackendEvent {
-            seq,
-            kind: "conversation_deleted".to_owned(),
-            timestamp,
-            payload: json!({ "id": thread_id }),
-        }],
-        grcs::Event::MessagesUpserted(msgs) => msgs
-            .into_iter()
-            .map(|m| BackendEvent {
-                seq,
-                kind: "message".to_owned(),
-                timestamp: timestamp.clone(),
-                payload: serde_json::to_value(map_message(m)).unwrap_or(Value::Null),
-            })
-            .collect(),
-        grcs::Event::MessageDeleted {
-            thread_id,
-            message_id,
-        } => vec![BackendEvent {
-            seq,
-            kind: "message_deleted".to_owned(),
-            timestamp,
-            payload: json!({
-                "id": message_id,
-                "message_id": message_id,
-                "conversation_id": thread_id.unwrap_or_default(),
-            }),
-        }],
-        grcs::Event::Typing {
-            thread_id,
-            participant_id,
-            phone,
-            typing,
-        } => vec![BackendEvent {
-            seq,
-            kind: "typing".to_owned(),
-            timestamp,
-            payload: json!({
-                "conversation_id": thread_id,
-                "participant_id": participant_id.unwrap_or_default(),
-                "phone": phone.unwrap_or_default(),
-                "typing": typing,
-            }),
-        }],
-        grcs::Event::ContactsUpdated { count } => vec![BackendEvent {
-            seq,
-            kind: "contacts_updated".to_owned(),
-            timestamp,
-            payload: json!({ "count": count }),
-        }],
-        grcs::Event::AuthTokenRefreshed => vec![BackendEvent {
-            seq,
-            kind: "auth_token_refreshed".to_owned(),
-            timestamp,
-            payload: Value::Null,
-        }],
-    }
-}
-
-fn format_utc_millis(timestamp_ms: i64) -> String {
-    let secs = timestamp_ms.div_euclid(1_000);
-    let millis = timestamp_ms.rem_euclid(1_000);
-    let days = secs.div_euclid(86_400);
-    let sod = secs.rem_euclid(86_400);
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let mut y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    if m <= 2 {
-        y += 1;
-    }
-    let hh = sod / 3_600;
-    let mm = (sod % 3_600) / 60;
-    let ss = sod % 60;
-    format!("{y:04}-{m:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}.{millis:03}Z")
+/// Nothing in the interface shows typing or token refreshes yet.
+pub fn map_event(event: grcs::Event) -> Option<BackendEvent> {
+    Some(match event {
+        grcs::Event::StatusChanged(status) => BackendEvent::Status(map_health(status)),
+        grcs::Event::ThreadsUpdated(threads) => {
+            BackendEvent::Conversations(threads.into_iter().map(map_thread).collect())
+        }
+        grcs::Event::ThreadDeleted { thread_id } => BackendEvent::ConversationDeleted(thread_id),
+        grcs::Event::MessagesUpserted(messages) => {
+            BackendEvent::Messages(messages.into_iter().map(map_message).collect())
+        }
+        grcs::Event::MessageDeleted { message_id, .. } => BackendEvent::MessageDeleted(message_id),
+        grcs::Event::ContactsUpdated { .. } => BackendEvent::ContactsUpdated,
+        grcs::Event::Typing { .. } | grcs::Event::AuthTokenRefreshed => return None,
+    })
 }
 
 #[cfg(test)]

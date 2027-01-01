@@ -1,15 +1,12 @@
-//! Background polling, message/media fetching, and event handling.
+//! Background polling and message/media fetching.
 
 use std::sync::Arc;
 
 use gpui::{Context, Image, ImageFormat};
 
-use crate::api::{Conversation, BackendEvent, Message};
-use crate::ui::event_decode::{
-    apply_status_payload, decode_one_or_many, extract_deleted_message_id,
-    resolve_preview_fetch_url, upsert_message_in_list,
-};
-use crate::ui::history::{PAGE_SIZE, belongs_in_list};
+use crate::api::Message;
+use crate::ui::history::PAGE_SIZE;
+use crate::ui::updates::resolve_preview_fetch_url;
 use crate::ui::{LinkPreviewState, MediaState, MessagesApp};
 
 impl MessagesApp {
@@ -250,99 +247,6 @@ impl MessagesApp {
                 }
             })
             .detach();
-        }
-    }
-
-    pub(crate) fn handle_backend_event(&mut self, evt: BackendEvent, cx: &mut Context<Self>) {
-        if evt.seq > self.health.latest_seq {
-            self.health.latest_seq = evt.seq;
-        }
-        match evt.kind.as_str() {
-            "status" => {
-                apply_status_payload(&mut self.health, &evt.payload);
-                cx.notify();
-            }
-            "conversation" => {
-                let convs = decode_one_or_many::<Conversation>(evt.payload);
-                if !convs.is_empty() {
-                    for conv in convs {
-                        for pt in &conv.participants {
-                            if !pt.is_me && !pt.avatar_url.is_empty() {
-                                self.ensure_media_url(
-                                    pt.avatar_url.clone(),
-                                    "image/jpeg".to_owned(),
-                                    cx,
-                                );
-                            }
-                        }
-                        if let Some(existing) =
-                            self.conversations.iter_mut().find(|c| c.id == conv.id)
-                        {
-                            *existing = conv;
-                        } else {
-                            self.conversations.insert(0, conv);
-                        }
-                    }
-                    self.conversations
-                        .sort_by_key(|c| std::cmp::Reverse(c.last_message_at_ms));
-                    cx.notify();
-                }
-            }
-            "conversation_deleted" => {
-                if let Some(id) = evt.payload.get("id").and_then(|v| v.as_str()) {
-                    self.conversations.retain(|c| c.id != id);
-                    self.messages.remove(id);
-                    self.older_pages.remove(id);
-                    self.synced_ranges.remove(id);
-                    self.last_read.remove(id);
-                    self.forget_draft(id);
-                    if self.selected_id.as_deref() == Some(id) {
-                        self.selected_id = self.conversations.first().map(|c| c.id.clone());
-                    }
-                    cx.notify();
-                }
-            }
-            "message" => {
-                let msgs = decode_one_or_many::<Message>(evt.payload);
-                if !msgs.is_empty() {
-                    self.ensure_media_for_messages(&msgs, cx);
-                    self.ensure_link_previews_for_messages(&msgs, cx);
-                    for msg in msgs {
-                        if !msg.tmp_id.is_empty()
-                            && msg.id != msg.tmp_id
-                            && self.selected_message_id.as_deref() == Some(msg.tmp_id.as_str())
-                        {
-                            self.selected_message_id = Some(msg.id.clone());
-                        }
-                        let conv_id = msg.conversation_id.clone();
-                        let is_active = self.selected_id.as_deref() == Some(conv_id.as_str());
-                        let near_bottom = self.is_near_bottom();
-                        let list = self.messages.entry(conv_id).or_default();
-                        if !belongs_in_list(list, &msg) {
-                            continue;
-                        }
-                        if upsert_message_in_list(list, msg) && is_active && near_bottom {
-                            self.scroll_to_bottom_pending = true;
-                        }
-                    }
-                    cx.notify();
-                }
-            }
-            "message_deleted" => {
-                if let Some(mid) = extract_deleted_message_id(&evt.payload) {
-                    for list in self.messages.values_mut() {
-                        list.retain(|m| m.id != mid);
-                    }
-                    if self.selected_message_id.as_deref() == Some(mid) {
-                        self.selected_message_id = None;
-                    }
-                    cx.notify();
-                }
-            }
-            "contacts_updated" => {
-                self.spawn_fetch_contacts(false, cx);
-            }
-            _ => {}
         }
     }
 }

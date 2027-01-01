@@ -10,7 +10,7 @@ Native Linux SMS/RCS client (`efny-messages`) powered by GPUI 0.3 and `grcs`.
    - No separate daemon, `protoc`, OpenSSL, or Tokio runtime.
    - Owns Google Messages pairing (Gaia + BotGuard + UKEY2 P-256), request/media cryptography, chunked long-polling, SQLite WAL persistence (`grcs.db`), FTS5 search, ~4% fringe-trimmed avatar caching, SSRF-guarded OpenGraph link previews, and Bugle protocol workarounds (2-step `CREATE_RCS` group priming + `FAILURE_2`/`FAILURE_3` retry recovery).
    - Stores state under `$XDG_DATA_HOME/escapefromny-messages` or `~/.local/share/escapefromny-messages` (overridable via `data_dir` in `config.toml` or `EFNY_MESSAGES_DATA_DIR`), and transparently imports any existing `session.json` on first open.
-   - Bridges `grcs::Client::events_since(seq)` and `grcs::Client::subscribe()` directly into monotonic `BackendEvent` updates for the UI.
+   - Bridges `grcs::Client::events_since(seq)` and `grcs::Client::subscribe()` into typed `BackendEvent`s for the UI.
 
 2. **Desktop UI (Rust, GPUI 0.3)**
    - Styled to match `efny-settings` / `escapefromny/terminal` (libadwaita light/dark + GNOME accent colors via portal `SettingChanged`).

@@ -2,13 +2,11 @@ use super::*;
 
 pub(super) fn messages(ids: impl IntoIterator<Item = i64>) -> Vec<Message> {
     ids.into_iter()
-        .map(|n| {
-            serde_json::from_value(serde_json::json!({
-                "id": n.to_string(),
-                "conversation_id": "c1",
-                "timestamp_ms": n,
-            }))
-            .expect("message")
+        .map(|n| Message {
+            id: n.to_string(),
+            conversation_id: "c1".to_owned(),
+            timestamp_ms: n,
+            ..Message::default()
         })
         .collect()
 }
@@ -74,7 +72,7 @@ pub(super) mod app {
     use tempfile::TempDir;
 
     use super::*;
-    use crate::api::{Conversation, BackendEvent};
+    use crate::api::{BackendEvent, Conversation};
     use crate::backend::BackendClient;
     use crate::backend::history_tests::connected_client_with_live_message;
     use crate::window_state::UiState;
@@ -123,7 +121,10 @@ pub(super) mod app {
     }
 
     fn conversation(id: &str) -> Conversation {
-        serde_json::from_value(serde_json::json!({ "id": id })).expect("conversation")
+        Conversation {
+            id: id.to_owned(),
+            ..Conversation::default()
+        }
     }
 
     fn page(ids: impl IntoIterator<Item = i64>, from_phone: bool) -> anyhow::Result<OlderMessages> {
@@ -359,12 +360,7 @@ pub(super) mod app {
     fn reaction_to_an_old_message_does_not_hide_what_is_between(cx: &mut TestAppContext) {
         Fixture::new(cx).update(cx, |app, cx| {
             app.messages.insert("c1".into(), messages((151..=200).rev()));
-            let event = |n: i64| BackendEvent {
-                seq: 1,
-                kind: "message".into(),
-                timestamp: String::new(),
-                payload: serde_json::to_value(messages([n])).expect("payload"),
-            };
+            let event = |n: i64| BackendEvent::Messages(messages([n]));
             app.handle_backend_event(event(10), cx);
             assert_eq!(shown(app), newest_first(151..=200));
             app.handle_backend_event(event(201), cx);

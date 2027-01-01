@@ -54,13 +54,7 @@ impl World {
     }
 
     fn event(&self, app: &mut MessagesApp, n: i64, cx: &mut Context<MessagesApp>) {
-        let event = BackendEvent {
-            seq: 1,
-            kind: "message".into(),
-            timestamp: String::new(),
-            payload: serde_json::to_value(messages([n])).expect("payload"),
-        };
-        app.handle_backend_event(event, cx);
+        app.handle_backend_event(BackendEvent::Messages(messages([n])), cx);
     }
 
     fn sync(&mut self, app: &mut MessagesApp, cx: &mut Context<MessagesApp>) {

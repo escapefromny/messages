@@ -7,7 +7,7 @@ use gpui::{Context, px};
 use crate::api::Message;
 use crate::backend::OlderMessages;
 use crate::ui::MessagesApp;
-use crate::ui::event_decode::{matches_incoming_message, upsert_message_in_list};
+use crate::ui::updates::{matches_incoming_message, upsert_message_in_list};
 
 pub(crate) const PAGE_SIZE: usize = 50;
 

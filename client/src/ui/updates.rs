@@ -1,9 +1,6 @@
-//! Pure event decoding, link-preview URL resolution, and status-banner helpers for UI sync/render.
+//! Merging changed messages into a list, and what a status or a message calls for.
 
-use serde::de::DeserializeOwned;
-use serde_json::Value;
-
-use crate::api::{Health, Message};
+use crate::api::Message;
 use crate::ui::links;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,23 +68,6 @@ pub(crate) fn resolve_preview_fetch_url(msg: &Message) -> Option<String> {
     links::first_url(&msg.text)
 }
 
-/// Decodes a payload that holds one item or a list of them.
-pub(crate) fn decode_one_or_many<T: DeserializeOwned>(payload: Value) -> Vec<T> {
-    if payload.is_array() {
-        serde_json::from_value::<Vec<T>>(payload).unwrap_or_default()
-    } else {
-        serde_json::from_value::<T>(payload).into_iter().collect()
-    }
-}
-
-pub(crate) fn extract_deleted_message_id(payload: &Value) -> Option<&str> {
-    payload
-        .get("message_id")
-        .or_else(|| payload.get("id"))
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-}
-
 pub(crate) fn matches_incoming_message(existing: &Message, incoming: &Message) -> bool {
     existing.id == incoming.id
         || (!incoming.tmp_id.is_empty()
@@ -139,22 +119,6 @@ pub(crate) fn upsert_message_in_list(list: &mut Vec<Message>, mut msg: Message) 
     }
 }
 
-pub(crate) fn apply_status_payload(health: &mut Health, payload: &Value) {
-    if let Some(st) = payload.get("state").and_then(Value::as_str) {
-        health.state = st.to_owned();
-    }
-    if let Some(d) = payload.get("detail").and_then(Value::as_str) {
-        health.detail = d.to_owned();
-    }
-    if health.state == "unpaired" {
-        health.account.clear();
-    } else if let Some(acc) = payload.get("account").and_then(Value::as_str)
-        && !acc.is_empty()
-    {
-        health.account = acc.to_owned();
-    }
-}
-
 #[cfg(test)]
-#[path = "event_decode_tests.rs"]
+#[path = "updates_tests.rs"]
 mod tests;

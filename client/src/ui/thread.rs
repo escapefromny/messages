@@ -14,7 +14,7 @@ use crate::ui::anchored_rows::AnchoredRows;
 use crate::ui::attachment_tray::{self, render_drop_hint};
 use crate::ui::bubble::render_bubble;
 use crate::ui::composer::render_composer;
-use crate::ui::event_decode::{BannerTone, status_banner_spec};
+use crate::ui::updates::{BannerTone, status_banner_spec};
 use crate::ui::format::format_thread_divider;
 use crate::ui::new_message::render_new_message_pane;
 

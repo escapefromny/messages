@@ -1,6 +1,7 @@
 use gpui::{Entity, TestAppContext, VisualTestContext};
 
 use super::*;
+use crate::api::BackendEvent;
 use crate::ui::test_app::{draft, names, open_app, wait_until, write};
 
 fn select(app: &Entity<MessagesApp>, cx: &mut VisualTestContext, thread_id: &str) {
@@ -17,8 +18,11 @@ fn write_text(app: &Entity<MessagesApp>, cx: &mut VisualTestContext, text: &str)
 }
 
 fn message(id: &str) -> Message {
-    let json = serde_json::json!({ "id": id, "conversation_id": "c1" });
-    serde_json::from_value(json).expect("message")
+    Message {
+        id: id.to_owned(),
+        conversation_id: "c1".to_owned(),
+        ..Message::default()
+    }
 }
 
 #[gpui::test]
@@ -133,10 +137,7 @@ fn deleting_a_thread_drops_its_draft(cx: &mut TestAppContext) {
     write_text(&app, cx, "for alex");
     app.update(cx, |app, cx| {
         app.draft_mut("c1").attachments = vec![draft("photo")];
-        let event = serde_json::json!({
-            "seq": 1, "type": "conversation_deleted", "payload": { "id": "c1" },
-        });
-        app.handle_backend_event(serde_json::from_value(event).expect("event"), cx);
+        app.handle_backend_event(BackendEvent::ConversationDeleted("c1".to_owned()), cx);
     });
     cx.run_until_parked();
     assert_eq!(composer_text(&app, cx), "");

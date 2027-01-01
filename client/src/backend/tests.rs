@@ -155,7 +155,7 @@ where
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    collected
+    panic!("the event never came, only {collected:?}")
 }
 
 #[test]
@@ -194,13 +194,10 @@ fn backend_e2e_threads_messages_media_avatars_events_reactions_and_delete() {
 
     // Start background event stream (triggers connect() when paired + replays events_since(0)):
     let rx = backend.spawn_event_stream(0);
-    let startup_events = recv_until(&rx, |evts| {
-        evts.iter().any(|e| {
-            e.kind == "status"
-                && e.payload.get("state").and_then(|v| v.as_str()) == Some("connected")
-        })
+    recv_until(&rx, |evts| {
+        evts.iter()
+            .any(|e| matches!(e, BackendEvent::Status(s) if s.state == "connected"))
     });
-    assert!(startup_events.iter().any(|e| e.kind == "status"));
     assert_eq!(backend.health().state, "connected");
     assert_eq!(
         backend.health().account,
@@ -244,10 +241,9 @@ fn backend_e2e_threads_messages_media_avatars_events_reactions_and_delete() {
     assert_eq!(filtered_digits[0].id, "contact-8");
 
     // Send message, mark read, react, takeover, and delete — verifying live BackendEvent bridge:
-    let sent = backend
+    backend
         .send_message("conv-1", "Reply from desktop", Some("msg-1"))
         .unwrap();
-    assert!(!sent.tmp_id.is_empty());
 
     backend.mark_read("conv-1", "msg-1").unwrap();
     backend.send_reaction("msg-1", "👍", false).unwrap();
@@ -258,13 +254,15 @@ fn backend_e2e_threads_messages_media_avatars_events_reactions_and_delete() {
     assert_eq!(backend.takeover_session().unwrap().state, "connected");
     backend.delete_message("msg-1").unwrap();
 
-    let live_events = recv_until(&rx, |evts| evts.iter().any(|e| e.kind == "message_deleted"));
-    assert!(live_events.iter().any(|e| e.kind == "message"));
-    assert!(live_events.iter().any(|e| e.kind == "message_deleted"));
+    let live_events = recv_until(&rx, |evts| {
+        evts.iter()
+            .any(|e| matches!(e, BackendEvent::MessageDeleted(id) if id == "msg-1"))
+    });
+    assert!(live_events.iter().any(|e| matches!(e, BackendEvent::Messages(_))));
 
     let remaining = backend.fetch_messages("conv-1", 50).unwrap();
     assert_eq!(remaining.len(), 1);
-    assert_eq!(remaining[0].id, sent.tmp_id);
+    assert_eq!(remaining[0].text, "Reply from desktop");
 
     let actions = relay.actions_seen();
     assert!(actions.contains(&3));  // SendMessage
