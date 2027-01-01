@@ -6,32 +6,6 @@ use gpui::{
 use super::*;
 use crate::ui::test_app::{draft, names, open_app, picture, wait_until, write};
 
-#[test]
-fn the_reply_goes_with_the_first_and_the_text_with_the_last() {
-    let mut sent = Vec::new();
-    send_each(vec![draft("a"), draft("b")], "look", Some("m1"), |input| {
-        sent.push((input.file_name, input.reply_to_message_id, input.caption));
-        Ok(())
-    })
-    .expect("sent");
-    let expected = [
-        ("a".to_owned(), Some("m1".to_owned()), None),
-        ("b".to_owned(), None, Some("look".to_owned())),
-    ];
-    assert_eq!(sent, expected);
-}
-
-#[test]
-fn a_failure_gives_back_what_was_not_sent() {
-    let drafts = vec![draft("a"), draft("b"), draft("c")];
-    let (unsent, _) = send_each(drafts, "", None, |input| {
-        anyhow::ensure!(input.file_name != "b", "offline");
-        Ok(())
-    })
-    .expect_err("b fails");
-    assert_eq!(names(&unsent), ["b", "c"]);
-}
-
 fn drop_files(cx: &mut VisualTestContext, position: Point<Pixels>, paths: Vec<PathBuf>) {
     cx.run_until_parked();
     let paths = ExternalPaths(paths.into_iter().collect());

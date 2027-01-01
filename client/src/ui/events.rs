@@ -72,7 +72,8 @@ impl MessagesApp {
         self.typing.set(conv_id, who, typing, Instant::now());
     }
 
-    fn update_messages(&mut self, changed: Vec<Message>, cx: &mut Context<Self>) {
+    fn update_messages(&mut self, mut changed: Vec<Message>, cx: &mut Context<Self>) {
+        self.keep_pictures(&mut changed);
         self.ensure_media_for_messages(&changed, cx);
         self.ensure_link_previews_for_messages(&changed, cx);
         for msg in changed {

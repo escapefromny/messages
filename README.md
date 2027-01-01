@@ -40,7 +40,8 @@ Anyone who can read that folder can read your messages and use the session.
 ## Attachments
 
 Drop files on a conversation, pick them with the paperclip, or paste a picture. They wait in the
-composer until you send, and each goes out as its own message. Text goes with the last one.
+composer until you send, and each goes out as its own message. So does the text in an RCS chat;
+otherwise it goes with the last file.
 
 ## License
 

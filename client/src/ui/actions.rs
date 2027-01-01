@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 use gpui::{Context, Focusable, Point, Pixels, Window};
 
 use crate::api::Message;
-use crate::ui::attachments::send_each;
 use crate::ui::context_menu;
+use crate::ui::outgoing::{Outgoing, send_each};
 use crate::ui::sync::image_format_from_mime;
 use crate::ui::{MediaState, MessagesApp, SKELETON_DELAY};
 
@@ -98,18 +98,13 @@ impl MessagesApp {
         let client = self.client.clone();
         let (tx, rx) = async_channel::bounded(1);
         let id = conv_id.clone();
-        let sent_text = text.clone();
+        let is_rcs = self.active_conversation().is_some_and(|c| c.is_rcs);
         std::thread::spawn(move || {
             let reply_to_id = reply_to_id.as_deref();
-            let res = if attachments.is_empty() {
-                client
-                    .send_message(&id, &text, reply_to_id)
-                    .map_err(|err| (Vec::new(), err))
-            } else {
-                send_each(attachments, &text, reply_to_id, |input| {
-                    client.send_attachment(&id, input)
-                })
-            };
+            let res = send_each(&text, attachments, reply_to_id, is_rcs, |part| match part {
+                Outgoing::Text { text, reply_to_id } => client.send_message(&id, text, reply_to_id),
+                Outgoing::File(input) => client.send_attachment(&id, input),
+            });
             let _ = tx.send_blocking((id, res));
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -127,8 +122,9 @@ impl MessagesApp {
                             app.spawn_fetch_messages(id, true, cx);
                             app.spawn_refresh(cx);
                         }
-                        Err((unsent, err)) => {
-                            app.restore_draft(&id, &sent_text, unsent, window, cx);
+                        Err(unsent) => {
+                            let err = unsent.error;
+                            app.restore_draft(&id, &unsent.text, unsent.attachments, window, cx);
                             let elsewhere = app.selected_id.as_ref() != Some(&id);
                             let thread = app.conversations.iter().find(|c| c.id == id);
                             app.error_banner = Some(match thread {

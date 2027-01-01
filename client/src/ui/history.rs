@@ -114,7 +114,7 @@ impl MessagesApp {
     pub(crate) fn apply_newest_page(
         &mut self,
         id: String,
-        newest: Vec<Message>,
+        mut newest: Vec<Message>,
         scroll_on_load: bool,
         cx: &mut Context<Self>,
     ) {
@@ -122,6 +122,7 @@ impl MessagesApp {
         if visible {
             self.mark_shown_read(&id, &newest);
         }
+        self.keep_pictures(&mut newest);
         self.ensure_media_for_messages(&newest, cx);
         self.ensure_link_previews_for_messages(&newest, cx);
 

@@ -1,35 +1,11 @@
-//! Files waiting in the composer: putting them in, taking them out, and sending them.
+//! Files waiting in the composer: putting them in and taking them out.
 
 use std::path::PathBuf;
 
 use gpui::{ClipboardEntry, ClipboardItem, Context, Focusable, PathPromptOptions, Window};
 
 use crate::ui::MessagesApp;
-use crate::ui::attachment_file::{DraftAttachment, Source};
-
-/// Sends each attachment as a message of its own. The first one carries the reply and the last one
-/// the text. An error comes with the attachments that were not sent; the text was not either.
-pub(crate) fn send_each(
-    mut attachments: Vec<DraftAttachment>,
-    text: &str,
-    reply_to_id: Option<&str>,
-    mut send: impl FnMut(grcs::AttachmentInput) -> anyhow::Result<()>,
-) -> Result<(), (Vec<DraftAttachment>, anyhow::Error)> {
-    let last = attachments.len().saturating_sub(1);
-    for at in 0..attachments.len() {
-        let mut input = attachments[at].to_input();
-        if at == 0 {
-            input.reply_to_message_id = reply_to_id.map(str::to_owned);
-        }
-        if at == last && !text.is_empty() {
-            input.caption = Some(text.to_owned());
-        }
-        if let Err(err) = send(input) {
-            return Err((attachments.split_off(at), err));
-        }
-    }
-    Ok(())
-}
+use crate::ui::attachment_file::Source;
 
 impl MessagesApp {
     /// Attaches files to the selected thread.

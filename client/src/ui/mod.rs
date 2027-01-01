@@ -15,6 +15,7 @@ mod history;
 mod icons;
 mod links;
 mod new_message;
+mod outgoing;
 mod sidebar;
 mod sync;
 #[cfg(test)]
