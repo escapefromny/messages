@@ -1,8 +1,8 @@
 //! Right pane: thread header, status banner, and smooth-scrolling message list.
 
 use gpui::{
-    Context, Corners, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement,
-    Pixels, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
+    Context, Corners, ExternalPaths, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
+    ParentElement, Pixels, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::skeleton::Skeleton;
@@ -11,6 +11,7 @@ use crate::api::Conversation;
 use crate::title_bar;
 use crate::ui::MessagesApp;
 use crate::ui::anchored_rows::AnchoredRows;
+use crate::ui::attachment_tray::{self, render_drop_hint};
 use crate::ui::bubble::render_bubble;
 use crate::ui::composer::render_composer;
 use crate::ui::event_decode::{BannerTone, status_banner_spec};
@@ -50,7 +51,11 @@ pub fn render_thread(
                 .flex_col()
                 .child(render_messages(app, active, cx))
                 .when(active.is_some(), |el| {
-                    el.child(render_composer(app, corners, cx))
+                    el.on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
+                        this.attach_files(dropped.paths().to_vec(), window, cx);
+                    }))
+                    .child(render_composer(app, corners, cx))
+                    .child(render_drop_hint(app))
                 }),
         )
         .into_any_element()
@@ -281,6 +286,6 @@ fn render_messages(
         .vertical_scrollbar(&app.scroll_handle)
         .px(px(20.0))
         .pt(px(14.0))
-        .pb(px(92.0))
+        .pb(px(92.0 + attachment_tray::height(app)))
         .child(rows)
 }

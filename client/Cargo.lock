@@ -1568,6 +1568,7 @@ dependencies = [
  "grcs",
  "hex",
  "hmac 0.12.1",
+ "image",
  "p256",
  "prost",
  "rusqlite",

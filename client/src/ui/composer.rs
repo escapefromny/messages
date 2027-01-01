@@ -1,13 +1,14 @@
-//! Minimal bottom message composer matching Google Messages:
-//! left media icons, seamless rounded pill, gpui-component multi-line Textarea, inline send icon.
+//! Minimal bottom message composer matching Google Messages: left media icons, seamless rounded
+//! pill holding attachments and a gpui-component multi-line Textarea, inline send icon.
 
 use gpui::{
     Context, Corners, InteractiveElement, IntoElement, ParentElement, Pixels,
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
-use gpui_component::input::Textarea;
+use gpui_component::input::{Backspace, Textarea};
 
 use crate::ui::MessagesApp;
+use crate::ui::attachment_tray::render_tray;
 use crate::ui::icons::{self, Icon};
 
 pub fn render_composer(
@@ -16,7 +17,7 @@ pub fn render_composer(
     cx: &mut Context<MessagesApp>,
 ) -> impl IntoElement {
     let p = &app.appearance.palette;
-    let is_empty = app.composer_is_empty(cx);
+    let can_send = app.can_send(cx);
 
     let icon_btn = |id: &'static str, icon: Icon| {
         div()
@@ -33,6 +34,7 @@ pub fn render_composer(
             .hover(|s| s.bg(p.card_hover))
             .child(icon.draw_hoverable(20.0, p.muted_fg, p.window_fg))
     };
+    let tray = render_tray(app, cx);
 
     div()
         .absolute()
@@ -94,6 +96,17 @@ pub fn render_composer(
                     ),
             )
         })
+        .when(app.attachments_sending > 0, |el| {
+            let count = app.attachments_sending;
+            let noun = if count == 1 { "attachment" } else { "attachments" };
+            el.child(
+                div()
+                    .px(px(12.0))
+                    .text_size(px(12.0))
+                    .text_color(p.muted_fg)
+                    .child(format!("Sending {count} {noun}...")),
+            )
+        })
         .child(
             div()
                 .flex()
@@ -106,9 +119,9 @@ pub fn render_composer(
                         .gap(px(2.0))
                         .pb(px(4.0))
                         .child(icon_btn("btn-emoji", Icon::Emoji))
-                        .child(icon_btn("btn-sticker", Icon::Sticker))
-                        .child(icon_btn("btn-gif", Icon::Gif))
-                        .child(icon_btn("btn-attach", Icon::Attach)),
+                        .child(icon_btn("btn-attach", Icon::Attach).on_click(cx.listener(
+                            |this, _, window, cx| this.pick_attachments(window, cx),
+                        ))),
                 )
                 .child(
                     div()
@@ -117,39 +130,50 @@ pub fn render_composer(
                         .pl(px(12.0))
                         .pr(px(8.0))
                         .py(px(4.0))
+                        .when(tray.is_some(), |el| el.pt(px(12.0)))
                         .rounded(px(20.0))
                         .border_1()
                         .border_color(p.input_border)
                         .bg(p.view_bg.opacity(0.92))
-                        .flex()
-                        .items_end()
-                        .gap(px(6.0))
-                        .child(
-                            div().flex_1().min_w_0().text_size(px(13.5)).child(
-                                Textarea::new(&app.composer)
-                                    .appearance(false)
-                                    .bordered(false),
-                            ),
-                        )
+                        // The text lets this through when it has nothing left to delete.
+                        .on_action(cx.listener(|this, _: &Backspace, _, cx| {
+                            if let Some(last) = this.attachments.len().checked_sub(1) {
+                                this.remove_attachment(last, cx);
+                            }
+                        }))
+                        .children(tray)
                         .child(
                             div()
-                                .id("send-btn")
-                                .w(px(32.0))
-                                .h(px(32.0))
-                                .rounded_full()
-                                .flex_shrink_0()
                                 .flex()
-                                .items_center()
-                                .justify_center()
-                                .cursor_pointer()
-                                .hover(|s| s.bg(p.card_hover))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.send_draft(window, cx);
-                                }))
-                                .child(Icon::Send.draw(
-                                    20.0,
-                                    if is_empty { p.muted_fg } else { p.accent_bg },
-                                )),
+                                .items_end()
+                                .gap(px(6.0))
+                                .child(
+                                    div().flex_1().min_w_0().text_size(px(13.5)).child(
+                                        Textarea::new(&app.composer)
+                                            .appearance(false)
+                                            .bordered(false),
+                                    ),
+                                )
+                                .child(
+                                    div()
+                                        .id("send-btn")
+                                        .w(px(32.0))
+                                        .h(px(32.0))
+                                        .rounded_full()
+                                        .flex_shrink_0()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(p.card_hover))
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.send_draft(window, cx);
+                                        }))
+                                        .child(Icon::Send.draw(
+                                            20.0,
+                                            if can_send { p.accent_bg } else { p.muted_fg },
+                                        )),
+                                ),
                         ),
                 ),
         )

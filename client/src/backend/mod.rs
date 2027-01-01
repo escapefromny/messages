@@ -127,6 +127,18 @@ impl BackendClient {
         }
     }
 
+    /// Encrypts, uploads and sends a file. A remote daemon has no route for this.
+    pub fn send_attachment(
+        &self,
+        conv_id: &str,
+        input: grcs::AttachmentInput,
+    ) -> anyhow::Result<()> {
+        match self {
+            Self::Embedded(e) => e.send_attachment(conv_id, input),
+            Self::Remote(_) => anyhow::bail!("the remote daemon can't send attachments"),
+        }
+    }
+
     pub fn delete_message(&self, message_id: &str) -> anyhow::Result<()> {
         match self {
             Self::Embedded(e) => e.delete_message(message_id),

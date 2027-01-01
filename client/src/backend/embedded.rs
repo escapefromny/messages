@@ -122,6 +122,17 @@ impl EmbeddedBackend {
         })
     }
 
+    pub fn send_attachment(
+        &self,
+        conv_id: &str,
+        input: grcs::AttachmentInput,
+    ) -> anyhow::Result<()> {
+        self.client
+            .send_attachment(conv_id, input)
+            .context("send attachment")?;
+        Ok(())
+    }
+
     pub fn delete_message(&self, message_id: &str) -> anyhow::Result<()> {
         self.client
             .delete_message(message_id)

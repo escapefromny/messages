@@ -6,16 +6,15 @@ use std::sync::Arc;
 
 use super::{BUTTON, Icon};
 
-const ALL: [Icon; 9] = [
+const ALL: [Icon; 8] = [
     Icon::Add,
     Icon::Attach,
     Icon::Close,
     Icon::Compose,
     Icon::Emoji,
-    Icon::Gif,
+    Icon::File,
     Icon::Search,
     Icon::Send,
-    Icon::Sticker,
 ];
 
 struct Button;

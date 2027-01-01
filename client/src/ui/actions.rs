@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use gpui::{Context, Focusable, Point, Pixels, Window};
 
 use crate::api::Message;
+use crate::ui::attachments::send_each;
 use crate::ui::context_menu;
 use crate::ui::sync::image_format_from_mime;
 use crate::ui::{MediaState, MessagesApp, SKELETON_DELAY};
@@ -81,10 +82,13 @@ impl MessagesApp {
         let Some(conv_id) = self.selected_id.clone() else {
             return;
         };
-        let text = self.composer.read(cx).value().trim().to_owned();
-        if text.is_empty() {
+        if !self.can_send(cx) {
             return;
         }
+        let text = self.composer.read(cx).value().trim().to_owned();
+        let attachments = std::mem::take(&mut self.attachments);
+        let sending = attachments.len();
+        self.attachments_sending += sending;
         let reply_to_id = self.replying_to.take().map(|m| m.id);
         self.composer
             .update(cx, |input, cx| input.set_value("", window, cx));
@@ -95,14 +99,25 @@ impl MessagesApp {
         let id = conv_id.clone();
         let sent_text = text.clone();
         std::thread::spawn(move || {
-            let res = client.send_message(&id, &text, reply_to_id.as_deref());
+            let reply_to_id = reply_to_id.as_deref();
+            let res = if attachments.is_empty() {
+                client
+                    .send_message(&id, &text, reply_to_id)
+                    .map(|_| ())
+                    .map_err(|err| (Vec::new(), err))
+            } else {
+                send_each(attachments, &text, reply_to_id, |input| {
+                    client.send_attachment(&id, input)
+                })
+            };
             let _ = tx.send_blocking((id, res));
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok((id, res)) = rx.recv().await {
                 let _ = this.update_in(cx, |app, window, cx| {
+                    app.attachments_sending -= sending;
                     match res {
-                        Ok(_) => {
+                        Ok(()) => {
                             let now = Instant::now();
                             app.fast_poll_until = Some(now + Duration::from_secs(10));
                             app.last_poll_at = now;
@@ -110,7 +125,8 @@ impl MessagesApp {
                             app.spawn_fetch_messages(id, true, cx);
                             app.spawn_refresh(cx);
                         }
-                        Err(err) => {
+                        Err((unsent, err)) => {
+                            app.attachments.splice(0..0, unsent);
                             if app.composer.read(cx).value().trim().is_empty() {
                                 app.composer.update(cx, |input, cx| {
                                     input.set_value(&sent_text, window, cx);

@@ -12,10 +12,9 @@ pub enum Icon {
     Close,
     Compose,
     Emoji,
-    Gif,
+    File,
     Search,
     Send,
-    Sticker,
 }
 
 impl Icon {
@@ -26,10 +25,9 @@ impl Icon {
             Self::Close => include_bytes!("../../assets/icons/cancel-01.svg"),
             Self::Compose => include_bytes!("../../assets/icons/pencil-edit-02.svg"),
             Self::Emoji => include_bytes!("../../assets/icons/smile.svg"),
-            Self::Gif => include_bytes!("../../assets/icons/gif-01.svg"),
+            Self::File => include_bytes!("../../assets/icons/file-01.svg"),
             Self::Search => include_bytes!("../../assets/icons/search-01.svg"),
             Self::Send => include_bytes!("../../assets/icons/sent-02.svg"),
-            Self::Sticker => include_bytes!("../../assets/icons/sticker.svg"),
         }
     }
 

@@ -2,6 +2,8 @@
 
 mod actions;
 mod anchored_rows;
+mod attachment_tray;
+mod attachments;
 mod bubble;
 mod composer;
 mod context_menu;
@@ -78,6 +80,12 @@ pub struct MessagesApp {
     pub(crate) context_menu: Option<context_menu::ContextMenuState>,
     pub(crate) replying_to: Option<Message>,
     pub(crate) composer: Entity<TextareaState>,
+    /// Files that go out with the text in the composer.
+    pub(crate) attachments: Vec<attachments::DraftAttachment>,
+    /// How many files are still being read for `attachments`.
+    pub(crate) attachments_loading: usize,
+    /// How many attachments are on their way to the phone.
+    pub(crate) attachments_sending: usize,
     pub(crate) loading: bool,
     pub(crate) error_banner: Option<String>,
     pub(crate) scroll_handle: ScrollHandle,
@@ -170,6 +178,9 @@ impl MessagesApp {
             context_menu: None,
             replying_to: None,
             composer,
+            attachments: Vec::new(),
+            attachments_loading: 0,
+            attachments_sending: 0,
             loading: true,
             error_banner: None,
             scroll_handle: ScrollHandle::new(),
@@ -268,8 +279,10 @@ impl MessagesApp {
         self.conversations.iter().find(|c| c.id == id)
     }
 
-    pub(crate) fn composer_is_empty(&self, cx: &gpui::App) -> bool {
-        self.composer.read(cx).value().trim().is_empty()
+    /// Files still being read hold a send back, so that it does not leave without them.
+    pub(crate) fn can_send(&self, cx: &gpui::App) -> bool {
+        self.attachments_loading == 0
+            && (!self.attachments.is_empty() || !self.composer.read(cx).value().trim().is_empty())
     }
 
     pub(crate) fn find_message(&self, msg_id: &str) -> Option<&Message> {
