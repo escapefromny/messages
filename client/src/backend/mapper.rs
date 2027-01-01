@@ -147,7 +147,7 @@ pub fn map_message(m: grcs::Message) -> Message {
     }
 }
 
-/// Nothing in the interface shows typing or token refreshes yet.
+/// Returns nothing for what the interface does not show.
 pub fn map_event(event: grcs::Event) -> Option<BackendEvent> {
     Some(match event {
         grcs::Event::StatusChanged(status) => BackendEvent::Status(map_health(status)),
@@ -160,7 +160,17 @@ pub fn map_event(event: grcs::Event) -> Option<BackendEvent> {
         }
         grcs::Event::MessageDeleted { message_id, .. } => BackendEvent::MessageDeleted(message_id),
         grcs::Event::ContactsUpdated { .. } => BackendEvent::ContactsUpdated,
-        grcs::Event::Typing { .. } | grcs::Event::AuthTokenRefreshed => return None,
+        grcs::Event::Typing {
+            thread_id,
+            participant_id,
+            typing,
+            ..
+        } => BackendEvent::Typing {
+            conversation_id: thread_id,
+            participant_id: participant_id.unwrap_or_default(),
+            typing,
+        },
+        grcs::Event::AuthTokenRefreshed => return None,
     })
 }
 

@@ -17,6 +17,7 @@ use crate::ui::composer::render_composer;
 use crate::ui::updates::{BannerTone, status_banner_spec};
 use crate::ui::format::format_thread_divider;
 use crate::ui::new_message::render_new_message_pane;
+use crate::ui::typing::render_typing;
 
 const TIME_DIVIDER_GAP_MS: i64 = 15 * 60 * 1000;
 
@@ -275,6 +276,10 @@ fn render_messages(
                 );
             }
         }
+    }
+
+    if let Some(bubble) = active.and_then(|conv| render_typing(app, conv)) {
+        rows.push_unanchored(bubble);
     }
 
     div()

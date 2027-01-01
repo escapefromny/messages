@@ -1,5 +1,7 @@
 //! Applies what `grcs` reports to what is shown.
 
+use std::time::Instant;
+
 use gpui::Context;
 
 use crate::api::{BackendEvent, Conversation, Health, Message};
@@ -22,6 +24,11 @@ impl MessagesApp {
                     self.selected_message_id = None;
                 }
             }
+            BackendEvent::Typing {
+                conversation_id,
+                participant_id,
+                typing,
+            } => self.update_typing(&conversation_id, participant_id, typing),
             BackendEvent::ContactsUpdated => self.spawn_fetch_contacts(false, cx),
         }
         cx.notify();
@@ -51,9 +58,18 @@ impl MessagesApp {
         self.synced_ranges.remove(id);
         self.last_read.remove(id);
         self.forget_draft(id);
+        self.typing.forget_thread(id);
         if self.selected_id.as_deref() == Some(id) {
             self.selected_id = self.conversations.first().map(|c| c.id.clone());
         }
+    }
+
+    fn update_typing(&mut self, conv_id: &str, who: String, typing: bool) {
+        let is_active = self.selected_id.as_deref() == Some(conv_id);
+        if typing && is_active && self.is_near_bottom() {
+            self.scroll_to_bottom_pending = true;
+        }
+        self.typing.set(conv_id, who, typing, Instant::now());
     }
 
     fn update_messages(&mut self, changed: Vec<Message>, cx: &mut Context<Self>) {
@@ -67,14 +83,20 @@ impl MessagesApp {
                 self.selected_message_id = Some(msg.id.clone());
             }
             let conv_id = msg.conversation_id.clone();
+            let sender = (!msg.from_me).then(|| msg.sender_id.clone());
             let is_active = self.selected_id.as_ref() == Some(&conv_id);
             let near_bottom = self.is_near_bottom();
-            let list = self.messages.entry(conv_id).or_default();
+            let list = self.messages.entry(conv_id.clone()).or_default();
             if !belongs_in_list(list, &msg) {
                 continue;
             }
-            if upsert_message_in_list(list, msg) && is_active && near_bottom {
-                self.scroll_to_bottom_pending = true;
+            if upsert_message_in_list(list, msg) {
+                if let Some(sender) = sender {
+                    self.typing.message_arrived(&conv_id, &sender);
+                }
+                if is_active && near_bottom {
+                    self.scroll_to_bottom_pending = true;
+                }
             }
         }
     }

@@ -156,5 +156,11 @@ pub enum BackendEvent {
     /// New or changed.
     Messages(Vec<Message>),
     MessageDeleted(String),
+    /// The ID is empty if `grcs` could not tell who it is.
+    Typing {
+        conversation_id: String,
+        participant_id: String,
+        typing: bool,
+    },
     ContactsUpdated,
 }

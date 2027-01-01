@@ -41,6 +41,7 @@ Each machine runs on its own, with no central server. Between the two parts:
 ### Core (Implemented)
 - 1:1 and group SMS/MMS/RCS send and receive (including named RCS group creation)
 - Read receipts, inline replies, message deletion, and reactions
+- Who is typing, in the thread and in the sidebar
 - Attachments by file picker, drag-and-drop and image paste, and a draft for each conversation
 - Image receive/preview, fringe-trimmed contact avatars, and SSRF-safe OpenGraph link previews
 - Address-book contact sync, search, and multi-recipient `New Message` picker
@@ -48,7 +49,7 @@ Each machine runs on its own, with no central server. Between the two parts:
 - Standalone `efny-messages pair` CLI (WebKit2GTK ephemeral browser + manual fallback)
 
 ### Everyday UX (Next)
-- Typing indicators (incoming and outgoing via `grcs::Client::set_typing`)
+- Telling others that you are typing (`grcs::Client::set_typing`)
 - Full-text message search UI wired to `grcs::Client::search_messages` (SQLite FTS5)
 - Non-image media downloads (videos, PDFs/files) and 2FA / OTP one-click copy
 - Archive/unarchive and delete conversation actions in UI

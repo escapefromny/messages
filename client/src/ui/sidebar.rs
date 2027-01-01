@@ -340,15 +340,20 @@ fn render_row(
                         .flex()
                         .items_center()
                         .gap(px(6.0))
-                        .child(
+                        .child({
+                            let typing = app.typing.in_thread(&conv.id);
                             div()
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
                                 .text_size(px(12.0))
-                                .text_color(p.muted_fg)
-                                .child(conv.last_message_preview.clone()),
-                        )
+                                .text_color(if typing { p.accent_bg } else { p.muted_fg })
+                                .child(if typing {
+                                    "Typing...".to_owned()
+                                } else {
+                                    conv.last_message_preview.clone()
+                                })
+                        })
                         .when(conv.unread, |el| {
                             el.child(div().w(px(8.0)).h(px(8.0)).rounded_full().bg(p.accent_bg))
                         }),

@@ -20,6 +20,7 @@ mod sync;
 #[cfg(test)]
 mod test_app;
 mod thread;
+mod typing;
 mod updates;
 
 use std::collections::HashMap;
@@ -88,6 +89,7 @@ pub struct MessagesApp {
     pub(crate) composer_thread: Option<String>,
     /// By thread.
     pub(crate) drafts: HashMap<String, drafts::Draft>,
+    pub(crate) typing: typing::Typing,
     pub(crate) loading: bool,
     pub(crate) error_banner: Option<String>,
     pub(crate) scroll_handle: ScrollHandle,
@@ -181,6 +183,7 @@ impl MessagesApp {
             composer,
             composer_thread: None,
             drafts: HashMap::new(),
+            typing: typing::Typing::default(),
             loading: true,
             error_banner: None,
             scroll_handle: ScrollHandle::new(),
@@ -255,6 +258,9 @@ impl MessagesApp {
                             if let Some(id) = app.selected_id.clone() {
                                 app.spawn_fetch_messages(id, false, cx);
                             }
+                        }
+                        if app.typing.expire(now) {
+                            cx.notify();
                         }
                         if app.state_dirty {
                             app.state_dirty = false;
