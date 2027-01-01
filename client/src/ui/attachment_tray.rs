@@ -7,7 +7,7 @@ use gpui::{
 use gpui_component::skeleton::Skeleton;
 
 use crate::ui::MessagesApp;
-use crate::ui::attachments::DraftAttachment;
+use crate::ui::attachment_file::DraftAttachment;
 use crate::ui::icons::{self, Icon};
 
 const TILE: f32 = 72.0;
@@ -19,7 +19,7 @@ pub(crate) fn height(app: &MessagesApp) -> f32 {
 }
 
 fn has_tiles(app: &MessagesApp) -> bool {
-    !app.attachments.is_empty() || app.attachments_loading > 0
+    !app.draft().attachments.is_empty() || app.draft().loading > 0
 }
 
 pub(crate) fn render_tray(app: &MessagesApp, cx: &mut Context<MessagesApp>) -> Option<AnyElement> {
@@ -27,12 +27,13 @@ pub(crate) fn render_tray(app: &MessagesApp, cx: &mut Context<MessagesApp>) -> O
         return None;
     }
     let tiles: Vec<_> = app
+        .draft()
         .attachments
         .iter()
         .enumerate()
         .map(|(index, attachment)| render_tile(app, index, attachment, cx))
         .collect();
-    let loading = (0..app.attachments_loading)
+    let loading = (0..app.draft().loading)
         .map(|_| Skeleton::new().size(px(TILE)).rounded(px(10.0)).flex_shrink_0());
     Some(
         div()

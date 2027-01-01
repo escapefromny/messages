@@ -1,130 +1,11 @@
-//! Files waiting in the composer: reading them, sending them, and taking them back out.
+//! Files waiting in the composer: putting them in, taking them out, and sending them.
 
-use std::fs;
-use std::io::Cursor;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::PathBuf;
 
-use anyhow::{Context as _, ensure};
-use gpui::{Context, Focusable, Image, ImageFormat, PathPromptOptions, Window};
-use image::metadata::Orientation;
-use image::{DynamicImage, ImageDecoder, ImageReader};
+use gpui::{ClipboardEntry, ClipboardItem, Context, Focusable, PathPromptOptions, Window};
 
 use crate::ui::MessagesApp;
-
-/// What Google Messages accepts for an RCS chat.
-const MAX_BYTES: u64 = 100 * 1024 * 1024;
-/// Twice the size a thumbnail is drawn at, for high density screens.
-const THUMBNAIL_PIXELS: u32 = 256;
-
-#[derive(Clone, Debug)]
-pub(crate) struct DraftAttachment {
-    pub(crate) file_name: String,
-    pub(crate) data: Arc<Vec<u8>>,
-    /// Missing for files that are not pictures, and for pictures we can't decode.
-    pub(crate) thumbnail: Option<Arc<Image>>,
-    mime_type: String,
-    dimensions: Option<(u32, u32)>,
-}
-
-impl DraftAttachment {
-    fn read(path: &Path) -> anyhow::Result<Self> {
-        let file_name = path
-            .file_name()
-            .map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy())
-            .into_owned();
-        let meta = fs::metadata(path).with_context(|| format!("can't read {file_name}"))?;
-        ensure!(meta.is_file(), "{file_name} is not a file");
-        ensure!(meta.len() > 0, "{file_name} is empty");
-        ensure!(meta.len() <= MAX_BYTES, "{file_name} is larger than 100 MB");
-        let data = fs::read(path).with_context(|| format!("can't read {file_name}"))?;
-
-        let mime_type = mime_type(path, &data);
-        let (dimensions, thumbnail) = mime_type
-            .starts_with("image/")
-            .then(|| preview(&data))
-            .flatten()
-            .unzip();
-        Ok(Self {
-            file_name,
-            data: Arc::new(data),
-            thumbnail: thumbnail.map(Arc::new),
-            mime_type,
-            dimensions,
-        })
-    }
-
-    fn to_input(&self) -> grcs::AttachmentInput {
-        let (name, mime) = (self.file_name.as_str(), self.mime_type.as_str());
-        let mut input = grcs::AttachmentInput::new(name, mime, self.data.to_vec());
-        (input.width, input.height) = self.dimensions.unzip();
-        input
-    }
-}
-
-fn mime_type(path: &Path, data: &[u8]) -> String {
-    let extension = path.extension().unwrap_or_default().to_string_lossy();
-    let known = match extension.to_ascii_lowercase().as_str() {
-        "jpg" | "jpeg" => "image/jpeg",
-        "png" => "image/png",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "bmp" => "image/bmp",
-        "heic" => "image/heic",
-        "heif" => "image/heif",
-        "avif" => "image/avif",
-        "svg" => "image/svg+xml",
-        "mp4" | "m4v" => "video/mp4",
-        "mov" => "video/quicktime",
-        "webm" => "video/webm",
-        "mkv" => "video/x-matroska",
-        "3gp" => "video/3gpp",
-        "mp3" => "audio/mpeg",
-        "m4a" => "audio/mp4",
-        "aac" => "audio/aac",
-        "amr" => "audio/amr",
-        "ogg" | "oga" | "opus" => "audio/ogg",
-        "wav" => "audio/wav",
-        "pdf" => "application/pdf",
-        "txt" | "md" | "log" => "text/plain",
-        "html" | "htm" => "text/html",
-        "vcf" => "text/vcard",
-        "ics" => "text/calendar",
-        "zip" => "application/zip",
-        "doc" => "application/msword",
-        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "xls" => "application/vnd.ms-excel",
-        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "ppt" => "application/vnd.ms-powerpoint",
-        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        "apk" => "application/vnd.android.package-archive",
-        _ => "",
-    };
-    if !known.is_empty() {
-        return known.to_owned();
-    }
-    image::guess_format(data)
-        .map_or("application/octet-stream", |format| format.to_mime_type())
-        .to_owned()
-}
-
-/// The size a picture is shown at, and a small version of it.
-fn preview(data: &[u8]) -> Option<((u32, u32), Image)> {
-    let reader = ImageReader::new(Cursor::new(data)).with_guessed_format().ok()?;
-    let mut decoder = reader.into_decoder().ok()?;
-    // Phones store photos as the sensor saw them, with a note on how to turn them.
-    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    let mut picture = DynamicImage::from_decoder(decoder).ok()?;
-    picture.apply_orientation(orientation);
-    let mut png = Cursor::new(Vec::new());
-    picture
-        .thumbnail(THUMBNAIL_PIXELS, THUMBNAIL_PIXELS)
-        .to_rgba8()
-        .write_to(&mut png, image::ImageFormat::Png)
-        .ok()?;
-    let thumbnail = Image::from_bytes(ImageFormat::Png, png.into_inner());
-    Some(((picture.width(), picture.height()), thumbnail))
-}
+use crate::ui::attachment_file::{DraftAttachment, Source};
 
 /// Sends each attachment as a message of its own. The first one carries the reply and the last one
 /// the text. An error comes with the attachments that were not sent; the text was not either.
@@ -151,34 +32,85 @@ pub(crate) fn send_each(
 }
 
 impl MessagesApp {
-    /// Reads files in the background and puts them in the composer, in order.
+    /// Attaches files to the selected thread.
     pub(crate) fn attach_files(
         &mut self,
         paths: Vec<PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if paths.is_empty() {
+        if let Some(thread_id) = self.selected_id.clone() {
+            let sources = paths.into_iter().map(Source::File).collect();
+            self.attach(thread_id, sources, window, cx);
+        }
+    }
+
+    /// Attaches the files or pictures on the clipboard. Returns false for anything else. Programs
+    /// offer a picture of copied text too, so text wins over pictures.
+    pub(crate) fn paste_attachments(
+        &mut self,
+        clipboard: &ClipboardItem,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(thread_id) = self.selected_id.clone() else {
+            return false;
+        };
+        let (mut files, mut pictures, mut has_text) = (Vec::new(), Vec::new(), false);
+        for entry in clipboard.entries() {
+            match entry {
+                ClipboardEntry::ExternalPaths(paths) => {
+                    files.extend(paths.paths().iter().cloned().map(Source::File));
+                }
+                ClipboardEntry::Image(image) => pictures.push(Source::Pasted(image.clone())),
+                ClipboardEntry::String(_) => has_text = true,
+            }
+        }
+        let sources = match (files.is_empty(), has_text) {
+            (false, _) => files,
+            (true, false) => pictures,
+            (true, true) => Vec::new(),
+        };
+        let found = !sources.is_empty();
+        self.attach(thread_id, sources, window, cx);
+        found
+    }
+
+    /// Reads attachments in the background and adds them to a thread's draft, in order.
+    fn attach(
+        &mut self,
+        thread_id: String,
+        sources: Vec<Source>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if sources.is_empty() {
             return;
         }
-        self.attachments_loading += paths.len();
-        self.keep_bottom_in_view();
-        let handle = self.composer.read(cx).focus_handle(cx).clone();
-        handle.focus(window, cx);
+        self.draft_mut(&thread_id).loading += sources.len();
+        if self.selected_id.as_ref() == Some(&thread_id) {
+            self.keep_bottom_in_view();
+            let handle = self.composer.read(cx).focus_handle(cx).clone();
+            handle.focus(window, cx);
+        }
         cx.notify();
 
         let (tx, rx) = async_channel::unbounded();
         std::thread::spawn(move || {
-            for path in paths {
-                let _ = tx.send_blocking(DraftAttachment::read(&path));
+            for source in sources {
+                let _ = tx.send_blocking(source.read());
             }
         });
         cx.spawn(async move |this, cx| {
             while let Ok(res) = rx.recv().await {
                 let _ = this.update(cx, |app, cx| {
-                    app.attachments_loading -= 1;
+                    // The thread may have been deleted in the meantime.
+                    let Some(draft) = app.drafts.get_mut(&thread_id) else {
+                        return;
+                    };
+                    draft.loading = draft.loading.saturating_sub(1);
                     match res {
-                        Ok(attachment) => app.attachments.push(attachment),
+                        Ok(attachment) => draft.attachments.push(attachment),
                         Err(err) => app.error_banner = Some(format!("Can't attach: {err}")),
                     }
                     cx.notify();
@@ -189,6 +121,9 @@ impl MessagesApp {
     }
 
     pub(crate) fn pick_attachments(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(thread_id) = self.selected_id.clone() else {
+            return;
+        };
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -200,7 +135,11 @@ impl MessagesApp {
                 return;
             };
             let _ = this.update_in(cx, |app, window, cx| match res {
-                Ok(paths) => app.attach_files(paths.unwrap_or_default(), window, cx),
+                Ok(paths) => {
+                    let paths = paths.unwrap_or_default();
+                    let sources = paths.into_iter().map(Source::File).collect();
+                    app.attach(thread_id, sources, window, cx);
+                }
                 Err(err) => {
                     app.error_banner = Some(format!("Can't open the file picker: {err}"));
                     cx.notify();
@@ -210,9 +149,15 @@ impl MessagesApp {
         .detach();
     }
 
+    /// Takes an attachment out of the selected thread's draft.
     pub(crate) fn remove_attachment(&mut self, index: usize, cx: &mut Context<Self>) {
-        if index < self.attachments.len() {
-            self.attachments.remove(index);
+        let Some(thread_id) = self.selected_id.as_ref() else {
+            return;
+        };
+        if let Some(draft) = self.drafts.get_mut(thread_id)
+            && index < draft.attachments.len()
+        {
+            draft.attachments.remove(index);
             cx.notify();
         }
     }

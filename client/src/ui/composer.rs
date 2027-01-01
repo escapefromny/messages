@@ -35,6 +35,7 @@ pub fn render_composer(
             .child(icon.draw_hoverable(20.0, p.muted_fg, p.window_fg))
     };
     let tray = render_tray(app, cx);
+    let this = cx.entity();
 
     div()
         .absolute()
@@ -49,7 +50,7 @@ pub fn render_composer(
         .flex()
         .flex_col()
         .gap(px(8.0))
-        .when_some(app.replying_to.as_ref(), |el, target| {
+        .when_some(app.draft().replying_to.as_ref(), |el, target| {
             let who = if target.from_me {
                 "yourself".to_owned()
             } else if !target.sender_name.is_empty() {
@@ -96,8 +97,8 @@ pub fn render_composer(
                     ),
             )
         })
-        .when(app.attachments_sending > 0, |el| {
-            let count = app.attachments_sending;
+        .when(app.draft().sending > 0, |el| {
+            let count = app.draft().sending;
             let noun = if count == 1 { "attachment" } else { "attachments" };
             el.child(
                 div()
@@ -137,7 +138,7 @@ pub fn render_composer(
                         .bg(p.view_bg.opacity(0.92))
                         // The text lets this through when it has nothing left to delete.
                         .on_action(cx.listener(|this, _: &Backspace, _, cx| {
-                            if let Some(last) = this.attachments.len().checked_sub(1) {
+                            if let Some(last) = this.draft().attachments.len().checked_sub(1) {
                                 this.remove_attachment(last, cx);
                             }
                         }))
@@ -151,7 +152,12 @@ pub fn render_composer(
                                     div().flex_1().min_w_0().text_size(px(13.5)).child(
                                         Textarea::new(&app.composer)
                                             .appearance(false)
-                                            .bordered(false),
+                                            .bordered(false)
+                                            .on_paste(move |clipboard, window, cx| {
+                                                this.update(cx, |this, cx| {
+                                                    this.paste_attachments(clipboard, window, cx)
+                                                })
+                                            }),
                                     ),
                                 )
                                 .child(

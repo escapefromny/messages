@@ -302,6 +302,7 @@ impl MessagesApp {
                     self.older_pages.remove(id);
                     self.synced_ranges.remove(id);
                     self.last_read.remove(id);
+                    self.forget_draft(id);
                     if self.selected_id.as_deref() == Some(id) {
                         self.selected_id = self.conversations.first().map(|c| c.id.clone());
                     }

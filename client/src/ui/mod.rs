@@ -2,11 +2,13 @@
 
 mod actions;
 mod anchored_rows;
+mod attachment_file;
 mod attachment_tray;
 mod attachments;
 mod bubble;
 mod composer;
 mod context_menu;
+mod drafts;
 mod event_decode;
 mod format;
 mod history;
@@ -15,6 +17,8 @@ mod links;
 mod new_message;
 mod sidebar;
 mod sync;
+#[cfg(test)]
+mod test_app;
 mod thread;
 
 use std::collections::HashMap;
@@ -78,14 +82,11 @@ pub struct MessagesApp {
     pub(crate) link_previews: HashMap<String, LinkPreviewState>,
     pub(crate) selected_message_id: Option<String>,
     pub(crate) context_menu: Option<context_menu::ContextMenuState>,
-    pub(crate) replying_to: Option<Message>,
     pub(crate) composer: Entity<TextareaState>,
-    /// Files that go out with the text in the composer.
-    pub(crate) attachments: Vec<attachments::DraftAttachment>,
-    /// How many files are still being read for `attachments`.
-    pub(crate) attachments_loading: usize,
-    /// How many attachments are on their way to the phone.
-    pub(crate) attachments_sending: usize,
+    /// The thread whose text is in the composer.
+    pub(crate) composer_thread: Option<String>,
+    /// By thread.
+    pub(crate) drafts: HashMap<String, drafts::Draft>,
     pub(crate) loading: bool,
     pub(crate) error_banner: Option<String>,
     pub(crate) scroll_handle: ScrollHandle,
@@ -176,11 +177,9 @@ impl MessagesApp {
             link_previews: HashMap::new(),
             selected_message_id: None,
             context_menu: None,
-            replying_to: None,
             composer,
-            attachments: Vec::new(),
-            attachments_loading: 0,
-            attachments_sending: 0,
+            composer_thread: None,
+            drafts: HashMap::new(),
             loading: true,
             error_banner: None,
             scroll_handle: ScrollHandle::new(),
@@ -281,8 +280,9 @@ impl MessagesApp {
 
     /// Files still being read hold a send back, so that it does not leave without them.
     pub(crate) fn can_send(&self, cx: &gpui::App) -> bool {
-        self.attachments_loading == 0
-            && (!self.attachments.is_empty() || !self.composer.read(cx).value().trim().is_empty())
+        let draft = self.draft();
+        draft.loading == 0
+            && (!draft.attachments.is_empty() || !self.composer.read(cx).value().trim().is_empty())
     }
 
     pub(crate) fn find_message(&self, msg_id: &str) -> Option<&Message> {
@@ -363,6 +363,7 @@ impl MessagesApp {
 
 impl Render for MessagesApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_composer(window, cx);
         if self.scroll_to_bottom_pending {
             self.scroll_to_bottom_pending = false;
             self.scroll_handle.scroll_to_bottom();

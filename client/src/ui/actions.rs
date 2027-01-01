@@ -20,7 +20,6 @@ impl MessagesApp {
         self.selected_id = Some(conv_id.clone());
         self.selected_message_id = None;
         self.context_menu = None;
-        self.replying_to = None;
         self.scroll_to_bottom_pending = true;
 
         if !self.messages.contains_key(&conv_id) {
@@ -79,6 +78,7 @@ impl MessagesApp {
     }
 
     pub(crate) fn send_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_composer(window, cx);
         let Some(conv_id) = self.selected_id.clone() else {
             return;
         };
@@ -86,10 +86,11 @@ impl MessagesApp {
             return;
         }
         let text = self.composer.read(cx).value().trim().to_owned();
-        let attachments = std::mem::take(&mut self.attachments);
+        let draft = self.draft_mut(&conv_id);
+        let attachments = std::mem::take(&mut draft.attachments);
         let sending = attachments.len();
-        self.attachments_sending += sending;
-        let reply_to_id = self.replying_to.take().map(|m| m.id);
+        draft.sending += sending;
+        let reply_to_id = draft.replying_to.take().map(|m| m.id);
         self.composer
             .update(cx, |input, cx| input.set_value("", window, cx));
         cx.notify();
@@ -115,7 +116,9 @@ impl MessagesApp {
         cx.spawn_in(window, async move |this, cx| {
             if let Ok((id, res)) = rx.recv().await {
                 let _ = this.update_in(cx, |app, window, cx| {
-                    app.attachments_sending -= sending;
+                    if let Some(draft) = app.drafts.get_mut(&id) {
+                        draft.sending = draft.sending.saturating_sub(sending);
+                    }
                     match res {
                         Ok(()) => {
                             let now = Instant::now();
@@ -126,13 +129,15 @@ impl MessagesApp {
                             app.spawn_refresh(cx);
                         }
                         Err((unsent, err)) => {
-                            app.attachments.splice(0..0, unsent);
-                            if app.composer.read(cx).value().trim().is_empty() {
-                                app.composer.update(cx, |input, cx| {
-                                    input.set_value(&sent_text, window, cx);
-                                });
-                            }
-                            app.error_banner = Some(format!("Send failed: {err}"));
+                            app.restore_draft(&id, &sent_text, unsent, window, cx);
+                            let elsewhere = app.selected_id.as_ref() != Some(&id);
+                            let thread = app.conversations.iter().find(|c| c.id == id);
+                            app.error_banner = Some(match thread {
+                                Some(thread) if elsewhere => {
+                                    format!("Sending to {} failed: {err}", thread.display_name())
+                                }
+                                _ => format!("Send failed: {err}"),
+                            });
                         }
                     }
                     cx.notify();
@@ -182,7 +187,8 @@ impl MessagesApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.replying_to = Some(msg);
+        let thread_id = msg.conversation_id.clone();
+        self.draft_mut(&thread_id).replying_to = Some(msg);
         self.context_menu = None;
         let handle = self.composer.read(cx).focus_handle(cx).clone();
         handle.focus(window, cx);
@@ -190,7 +196,8 @@ impl MessagesApp {
     }
 
     pub(crate) fn cancel_reply(&mut self, cx: &mut Context<Self>) {
-        if self.replying_to.take().is_some() {
+        if let Some(thread_id) = self.selected_id.clone() {
+            self.draft_mut(&thread_id).replying_to = None;
             cx.notify();
         }
     }
@@ -289,7 +296,6 @@ impl MessagesApp {
         self.draft_recipients.clear();
         self.context_menu = None;
         self.selected_message_id = None;
-        self.replying_to = None;
         self.to_input
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.group_name_input
