@@ -1,11 +1,6 @@
 # Rust
 target/
 
-# Go
-/daemon/bin/
-*.test
-*.out
-
 # Local runtime state
 *.db
 *.db-shm

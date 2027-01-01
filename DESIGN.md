@@ -8,7 +8,7 @@ Native Linux SMS/RCS client (`efny-messages`) powered by GPUI 0.3 and `grcs`.
 
 1. **Embedded `grcs` Mode (Default)**
    - Activated whenever `daemon_url` is unset (`None`).
-   - Embeds `grcs::Client` directly in-process: zero external Go daemon, `protoc`, OpenSSL, or Tokio runtime.
+   - Embeds `grcs::Client` directly in-process: no separate daemon, `protoc`, OpenSSL, or Tokio runtime.
    - Owns Google Messages pairing (Gaia + BotGuard + UKEY2 P-256), request/media cryptography, chunked long-polling, SQLite WAL persistence (`grcs.db`), FTS5 search, ~4% fringe-trimmed avatar caching, SSRF-guarded OpenGraph link previews, and Bugle protocol workarounds (2-step `CREATE_RCS` group priming + `FAILURE_2`/`FAILURE_3` retry recovery).
    - Stores state under `$XDG_DATA_HOME/escapefromny-messages` or `~/.local/share/escapefromny-messages` (overridable via `data_dir` in `config.toml` or `EFNY_MESSAGES_DATA_DIR`), and transparently imports any existing `session.json` on first open.
    - Bridges `grcs::Client::events_since(seq)` and `grcs::Client::subscribe()` directly into monotonic `DaemonEvent` updates for the UI.
@@ -16,6 +16,7 @@ Native Linux SMS/RCS client (`efny-messages`) powered by GPUI 0.3 and `grcs`.
 2. **Remote HTTP/SSE Mode (Optional Fallback)**
    - Activated by setting `daemon_url = "https://..."` in `~/.config/escapefromny-messages/config.toml` or `EFNY_MESSAGES_URL`.
    - Routes all operations and `/v1/events?since=<seq>` SSE streaming through `HttpClient` (`ureq`, zero Tokio) with no shared filesystem assumptions.
+   - No server for it is included. The Go daemon it was written for was removed once `grcs` replaced it.
 
 3. **Desktop UI (Rust, GPUI 0.3)**
    - Styled to match `efny-settings` / `escapefromny/terminal` (libadwaita light/dark + GNOME accent colors via portal `SettingChanged`).
@@ -42,25 +43,25 @@ Implications:
 
 ## License Note
 
-`grcs` (and protocol schemas derived from `mautrix/gmessages`) is **AGPL-3.0-or-later**. Keep that in mind if binaries or source are published.
+`grcs` (and protocol schemas derived from `mautrix/gmessages`) is **AGPL-3.0-or-later**, so this repository is too. See `LICENSE`.
 
 ## Scope & Roadmap
 
 ### Core (Implemented)
 - 1:1 and group SMS/MMS/RCS send and receive (including named RCS group creation)
 - Read receipts, inline replies, message deletion, and reactions
+- Attachments by file picker, drag-and-drop and image paste, and a draft for each conversation
 - Image receive/preview, fringe-trimmed contact avatars, and SSRF-safe OpenGraph link previews
 - Address-book contact sync, search, and multi-recipient `New Message` picker
 - Connection/status banner (`connected`, `phone_offline`, `displaced` with `Use here`, `auth_expired`, `unpaired`)
 - Standalone `efny-messages pair` CLI (WebKit2GTK ephemeral browser + manual fallback)
 
 ### Everyday UX (Next)
-- Outgoing attachment picker, clipboard image paste, and drag-and-drop (`grcs::Client::send_attachment` is ready)
 - Typing indicators (incoming and outgoing via `grcs::Client::set_typing`)
 - Full-text message search UI wired to `grcs::Client::search_messages` (SQLite FTS5)
 - Non-image media downloads (videos, PDFs/files) and 2FA / OTP one-click copy
 - Archive/unarchive and delete conversation actions in UI
-- Per-conversation draft persistence and emoji picker
+- Drafts that survive a restart, and an emoji picker
 
 ### Desktop Integration (Next)
 - `org.freedesktop.Notifications` with sender/preview, click-to-jump-to-thread, and inline reply
