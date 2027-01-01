@@ -1,10 +1,10 @@
-//! End-to-end tests for `BackendClient` (`Embedded` vs `Remote`) using `tempfile::tempdir()`.
+//! End-to-end tests for `BackendClient` using `tempfile::tempdir()`.
 
 use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, params};
 
-use crate::api::DaemonEvent;
+use crate::api::BackendEvent;
 use crate::backend::BackendClient;
 use crate::backend::mock_relay_test::{
     MockRelay, TestCrypto, seed_sqlite_fixtures, write_test_session_json,
@@ -140,9 +140,9 @@ fn seed_domain_rows(dir: &std::path::Path) {
     }
 }
 
-fn recv_until<F>(rx: &async_channel::Receiver<DaemonEvent>, mut pred: F) -> Vec<DaemonEvent>
+fn recv_until<F>(rx: &async_channel::Receiver<BackendEvent>, mut pred: F) -> Vec<BackendEvent>
 where
-    F: FnMut(&[DaemonEvent]) -> bool,
+    F: FnMut(&[BackendEvent]) -> bool,
 {
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut collected = Vec::new();
@@ -159,26 +159,18 @@ where
 }
 
 #[test]
-fn backend_from_config_defaults_to_embedded_and_switches_on_daemon_url() {
+fn a_new_store_is_opened_in_the_configured_folder() {
     let dir = tempfile::tempdir().unwrap();
-    let embedded_cfg = Config {
-        daemon_url: None,
+    let cfg = Config {
         data_dir: Some(dir.path().to_path_buf()),
     };
-    let embedded = BackendClient::from_config(&embedded_cfg).unwrap();
-    assert!(embedded.is_embedded());
-    assert_eq!(embedded.health().unwrap().state, "unpaired");
-
-    let remote_cfg = Config {
-        daemon_url: Some("http://127.0.0.1:8742".to_owned()),
-        data_dir: Some(dir.path().to_path_buf()),
-    };
-    let remote = BackendClient::from_config(&remote_cfg).unwrap();
-    assert!(!remote.is_embedded());
+    let backend = BackendClient::from_config(&cfg).unwrap();
+    assert_eq!(backend.health().state, "unpaired");
+    assert!(dir.path().join("grcs.db").exists());
 }
 
 #[test]
-fn embedded_backend_e2e_threads_messages_media_avatars_events_reactions_and_delete() {
+fn backend_e2e_threads_messages_media_avatars_events_reactions_and_delete() {
     let dir = tempfile::tempdir().unwrap();
     let crypto = TestCrypto::fixed();
     write_test_session_json(dir.path(), &crypto);
@@ -198,7 +190,7 @@ fn embedded_backend_e2e_threads_messages_media_avatars_events_reactions_and_dele
             .with_fast_timeouts(),
     )
     .unwrap();
-    let backend = BackendClient::embedded(client.clone());
+    let backend = BackendClient::new(client.clone());
 
     // Start background event stream (triggers connect() when paired + replays events_since(0)):
     let rx = backend.spawn_event_stream(0);
@@ -209,9 +201,9 @@ fn embedded_backend_e2e_threads_messages_media_avatars_events_reactions_and_dele
         })
     });
     assert!(startup_events.iter().any(|e| e.kind == "status"));
-    assert_eq!(backend.health().unwrap().state, "connected");
+    assert_eq!(backend.health().state, "connected");
     assert_eq!(
-        backend.health().unwrap().account,
+        backend.health().account,
         "test-account@example.com"
     );
 
@@ -251,7 +243,7 @@ fn embedded_backend_e2e_threads_messages_media_avatars_events_reactions_and_dele
     assert_eq!(filtered_digits.len(), 1);
     assert_eq!(filtered_digits[0].id, "contact-8");
 
-    // Send message, mark read, react, takeover, and delete — verifying live DaemonEvent bridge:
+    // Send message, mark read, react, takeover, and delete — verifying live BackendEvent bridge:
     let sent = backend
         .send_message("conv-1", "Reply from desktop", Some("msg-1"))
         .unwrap();

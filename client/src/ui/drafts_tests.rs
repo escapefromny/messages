@@ -136,7 +136,7 @@ fn deleting_a_thread_drops_its_draft(cx: &mut TestAppContext) {
         let event = serde_json::json!({
             "seq": 1, "type": "conversation_deleted", "payload": { "id": "c1" },
         });
-        app.handle_daemon_event(serde_json::from_value(event).expect("event"), cx);
+        app.handle_backend_event(serde_json::from_value(event).expect("event"), cx);
     });
     cx.run_until_parked();
     assert_eq!(composer_text(&app, cx), "");

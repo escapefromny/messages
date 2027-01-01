@@ -4,7 +4,7 @@ use super::*;
 use crate::api::{Conversation, LinkPreview};
 
 #[test]
-fn decodes_single_and_array_sse_payloads_and_deleted_ids() {
+fn decodes_single_and_array_payloads_and_deleted_ids() {
     let single_convs: Vec<Conversation> =
         decode_one_or_many(json!({"id": "c1", "name": "One"}));
     assert_eq!(single_convs.len(), 1);

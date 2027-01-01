@@ -8,7 +8,7 @@ use gpui::{Context, TestAppContext};
 use super::tests::app::{Fixture, shown};
 use super::tests::messages;
 use super::*;
-use crate::api::DaemonEvent;
+use crate::api::BackendEvent;
 
 const THREAD: &str = "c1";
 
@@ -54,13 +54,13 @@ impl World {
     }
 
     fn event(&self, app: &mut MessagesApp, n: i64, cx: &mut Context<MessagesApp>) {
-        let event = DaemonEvent {
+        let event = BackendEvent {
             seq: 1,
             kind: "message".into(),
             timestamp: String::new(),
             payload: serde_json::to_value(messages([n])).expect("payload"),
         };
-        app.handle_daemon_event(event, cx);
+        app.handle_backend_event(event, cx);
     }
 
     fn sync(&mut self, app: &mut MessagesApp, cx: &mut Context<MessagesApp>) {

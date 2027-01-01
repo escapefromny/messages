@@ -74,7 +74,7 @@ pub(super) mod app {
     use tempfile::TempDir;
 
     use super::*;
-    use crate::api::{Conversation, DaemonEvent};
+    use crate::api::{Conversation, BackendEvent};
     use crate::backend::BackendClient;
     use crate::backend::history_tests::connected_client_with_live_message;
     use crate::window_state::UiState;
@@ -96,7 +96,7 @@ pub(super) mod app {
             cx.executor().allow_parking();
             cx.update(gpui_component::init);
             let window = cx.add_window(|window, cx| {
-                let backend = BackendClient::embedded(client);
+                let backend = BackendClient::new(client);
                 let mut app = MessagesApp::new(backend, UiState::default(), window, cx);
                 app.selected_id = Some("c1".to_owned());
                 app.conversations = vec![conversation("c1"), conversation("c2")];
@@ -359,15 +359,15 @@ pub(super) mod app {
     fn reaction_to_an_old_message_does_not_hide_what_is_between(cx: &mut TestAppContext) {
         Fixture::new(cx).update(cx, |app, cx| {
             app.messages.insert("c1".into(), messages((151..=200).rev()));
-            let event = |n: i64| DaemonEvent {
+            let event = |n: i64| BackendEvent {
                 seq: 1,
                 kind: "message".into(),
                 timestamp: String::new(),
                 payload: serde_json::to_value(messages([n])).expect("payload"),
             };
-            app.handle_daemon_event(event(10), cx);
+            app.handle_backend_event(event(10), cx);
             assert_eq!(shown(app), newest_first(151..=200));
-            app.handle_daemon_event(event(201), cx);
+            app.handle_backend_event(event(201), cx);
             assert_eq!(shown(app), newest_first(151..=201));
         });
     }

@@ -71,7 +71,7 @@ pub(crate) fn resolve_preview_fetch_url(msg: &Message) -> Option<String> {
     links::first_url(&msg.text)
 }
 
-/// Decodes either a single JSON object (`Embedded` events) or a JSON array (`Remote` `messagesd` SSE).
+/// Decodes a payload that holds one item or a list of them.
 pub(crate) fn decode_one_or_many<T: DeserializeOwned>(payload: Value) -> Vec<T> {
     if payload.is_array() {
         serde_json::from_value::<Vec<T>>(payload).unwrap_or_default()

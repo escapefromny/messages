@@ -1,4 +1,4 @@
-//! Standalone `efny-messages pair` CLI subcommand powered by `grcs` (zero Go `messagesd`).
+//! Standalone `efny-messages pair` CLI subcommand powered by `grcs`.
 
 use std::io::{self, Write};
 use std::path::PathBuf;

@@ -1,10 +1,10 @@
-//! Background daemon polling, message/media fetching, and SSE event handling.
+//! Background polling, message/media fetching, and event handling.
 
 use std::sync::Arc;
 
 use gpui::{Context, Image, ImageFormat};
 
-use crate::api::{Conversation, DaemonEvent, Message};
+use crate::api::{Conversation, BackendEvent, Message};
 use crate::ui::event_decode::{
     apply_status_payload, decode_one_or_many, extract_deleted_message_id,
     resolve_preview_fetch_url, upsert_message_in_list,
@@ -49,23 +49,16 @@ impl MessagesApp {
             let _ = tx.send_blocking((health, convs));
         });
         cx.spawn(async move |this, cx| {
-            if let Ok((health_res, conv_res)) = rx.recv().await {
+            if let Ok((health, conv_res)) = rx.recv().await {
                 let _ = this.update(cx, |app, cx| {
                     app.loading = false;
-                    let health_ok = health_res.is_ok();
-                    let conv_ok = conv_res.is_ok();
-                    match health_res {
-                        Ok(h) => app.health = h,
-                        Err(err) => app.error_banner = Some(format!("Daemon unreachable: {err}")),
-                    }
+                    app.health = health;
                     match conv_res {
                         Ok(list) => {
-                            if health_ok
-                                && conv_ok
-                                && app.error_banner.as_deref().is_some_and(|e| {
-                                    e.starts_with("Daemon unreachable:")
-                                        || e.starts_with("Failed to load threads:")
-                                })
+                            if app
+                                .error_banner
+                                .as_deref()
+                                .is_some_and(|e| e.starts_with("Failed to load threads:"))
                             {
                                 app.error_banner = None;
                             }
@@ -260,7 +253,7 @@ impl MessagesApp {
         }
     }
 
-    pub(crate) fn handle_daemon_event(&mut self, evt: DaemonEvent, cx: &mut Context<Self>) {
+    pub(crate) fn handle_backend_event(&mut self, evt: BackendEvent, cx: &mut Context<Self>) {
         if evt.seq > self.health.latest_seq {
             self.health.latest_seq = evt.seq;
         }

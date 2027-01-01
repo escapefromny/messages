@@ -4,7 +4,6 @@ mod adwaita;
 mod api;
 mod backend;
 mod config;
-mod http;
 mod pair;
 mod pair_cookies;
 #[cfg(test)]

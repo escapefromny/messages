@@ -1,27 +1,26 @@
-//! In-process `grcs::Client` backend adapter.
-
-use std::path::Path;
+//! The calls the interface makes to `grcs`. They block, so it makes them from other threads.
 
 use anyhow::Context;
 
 use crate::api::{
-    Contact, Conversation, DaemonEvent, Health, LinkPreview, Message, SendMessageResult,
+    BackendEvent, Contact, Conversation, Health, LinkPreview, Message, SendMessageResult,
 };
 use crate::backend::OlderMessages;
-use crate::backend::events::spawn_embedded_event_stream;
+use crate::backend::events::spawn_event_stream;
 use crate::backend::mapper::{
     map_contact, map_health, map_link_preview, map_message, map_thread,
 };
+use crate::config::Config;
 
 #[derive(Debug, Clone)]
-pub struct EmbeddedBackend {
+pub struct BackendClient {
     client: grcs::Client,
 }
 
-impl EmbeddedBackend {
-    pub fn open(data_dir: impl AsRef<Path>) -> anyhow::Result<Self> {
-        let cfg = grcs::Config::new(data_dir.as_ref());
-        let client = grcs::Client::open(cfg).context("open embedded grcs store")?;
+impl BackendClient {
+    pub fn from_config(cfg: &Config) -> anyhow::Result<Self> {
+        let cfg = grcs::Config::new(cfg.effective_data_dir()?);
+        let client = grcs::Client::open(cfg).context("open grcs store")?;
         Ok(Self { client })
     }
 
@@ -34,8 +33,8 @@ impl EmbeddedBackend {
         self.client.status().latest_seq
     }
 
-    pub fn health(&self) -> anyhow::Result<Health> {
-        Ok(map_health(self.client.status()))
+    pub fn health(&self) -> Health {
+        map_health(self.client.status())
     }
 
     pub fn takeover_session(&self) -> anyhow::Result<Health> {
@@ -240,7 +239,7 @@ impl EmbeddedBackend {
         Ok(map_link_preview(preview))
     }
 
-    pub fn spawn_event_stream(&self, initial_since: u64) -> async_channel::Receiver<DaemonEvent> {
-        spawn_embedded_event_stream(self.client.clone(), initial_since)
+    pub fn spawn_event_stream(&self, initial_since: u64) -> async_channel::Receiver<BackendEvent> {
+        spawn_event_stream(self.client.clone(), initial_since)
     }
 }

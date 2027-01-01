@@ -153,8 +153,8 @@ impl MessagesApp {
         .detach();
         let group_name_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Group name (optional)"));
-        let initial_seq = client.initial_event_seq();
-        let rx_sse = client.spawn_event_stream(initial_seq);
+        let initial_seq = client.latest_seq();
+        let rx_events = client.spawn_event_stream(initial_seq);
 
         let app = Self {
             appearance,
@@ -215,10 +215,10 @@ impl MessagesApp {
         .detach();
 
         cx.spawn(async move |this, cx| {
-            while let Ok(evt) = rx_sse.recv().await {
+            while let Ok(evt) = rx_events.recv().await {
                 if this
                     .update(cx, |app, cx| {
-                        app.handle_daemon_event(evt, cx);
+                        app.handle_backend_event(evt, cx);
                     })
                     .is_err()
                 {

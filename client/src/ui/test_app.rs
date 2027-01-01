@@ -52,7 +52,7 @@ pub(super) fn open_app(
     cx.executor().allow_parking();
     cx.update(gpui_component::init);
     let (app, cx) = cx.add_window_view(|window, cx| {
-        let backend = BackendClient::embedded(client);
+        let backend = BackendClient::new(client);
         MessagesApp::new(backend, UiState::default(), window, cx)
     });
     wait_until(&app, cx, |app| app.active_conversation().is_some());

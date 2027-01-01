@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use crate::api::{
-    Attachment, Contact, Conversation, DaemonEvent, Health, LinkPreview, Message, Participant,
+    Attachment, Contact, Conversation, BackendEvent, Health, LinkPreview, Message, Participant,
     Reaction,
 };
 
@@ -150,11 +150,11 @@ pub fn map_message(m: grcs::Message) -> Message {
     }
 }
 
-pub fn map_sequenced_event(seq_evt: grcs::SequencedEvent) -> Vec<DaemonEvent> {
+pub fn map_sequenced_event(seq_evt: grcs::SequencedEvent) -> Vec<BackendEvent> {
     let seq = seq_evt.seq;
     let timestamp = format_utc_millis(seq_evt.timestamp_ms);
     match seq_evt.event {
-        grcs::Event::StatusChanged(status) => vec![DaemonEvent {
+        grcs::Event::StatusChanged(status) => vec![BackendEvent {
             seq,
             kind: "status".to_owned(),
             timestamp,
@@ -162,14 +162,14 @@ pub fn map_sequenced_event(seq_evt: grcs::SequencedEvent) -> Vec<DaemonEvent> {
         }],
         grcs::Event::ThreadsUpdated(threads) => threads
             .into_iter()
-            .map(|t| DaemonEvent {
+            .map(|t| BackendEvent {
                 seq,
                 kind: "conversation".to_owned(),
                 timestamp: timestamp.clone(),
                 payload: serde_json::to_value(map_thread(t)).unwrap_or(Value::Null),
             })
             .collect(),
-        grcs::Event::ThreadDeleted { thread_id } => vec![DaemonEvent {
+        grcs::Event::ThreadDeleted { thread_id } => vec![BackendEvent {
             seq,
             kind: "conversation_deleted".to_owned(),
             timestamp,
@@ -177,7 +177,7 @@ pub fn map_sequenced_event(seq_evt: grcs::SequencedEvent) -> Vec<DaemonEvent> {
         }],
         grcs::Event::MessagesUpserted(msgs) => msgs
             .into_iter()
-            .map(|m| DaemonEvent {
+            .map(|m| BackendEvent {
                 seq,
                 kind: "message".to_owned(),
                 timestamp: timestamp.clone(),
@@ -187,7 +187,7 @@ pub fn map_sequenced_event(seq_evt: grcs::SequencedEvent) -> Vec<DaemonEvent> {
         grcs::Event::MessageDeleted {
             thread_id,
             message_id,
-        } => vec![DaemonEvent {
+        } => vec![BackendEvent {
             seq,
             kind: "message_deleted".to_owned(),
             timestamp,
@@ -202,7 +202,7 @@ pub fn map_sequenced_event(seq_evt: grcs::SequencedEvent) -> Vec<DaemonEvent> {
             participant_id,
             phone,
             typing,
-        } => vec![DaemonEvent {
+        } => vec![BackendEvent {
             seq,
             kind: "typing".to_owned(),
             timestamp,
@@ -213,13 +213,13 @@ pub fn map_sequenced_event(seq_evt: grcs::SequencedEvent) -> Vec<DaemonEvent> {
                 "typing": typing,
             }),
         }],
-        grcs::Event::ContactsUpdated { count } => vec![DaemonEvent {
+        grcs::Event::ContactsUpdated { count } => vec![BackendEvent {
             seq,
             kind: "contacts_updated".to_owned(),
             timestamp,
             payload: json!({ "count": count }),
         }],
-        grcs::Event::AuthTokenRefreshed => vec![DaemonEvent {
+        grcs::Event::AuthTokenRefreshed => vec![BackendEvent {
             seq,
             kind: "auth_token_refreshed".to_owned(),
             timestamp,

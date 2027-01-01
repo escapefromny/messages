@@ -4,31 +4,22 @@ Native Linux SMS/RCS client (`efny-messages`) powered by GPUI 0.3 and `grcs`.
 
 ## Architecture
 
-`efny-messages` talks to a unified `BackendClient` that defaults to an in-process **embedded `grcs::Client`** while preserving an optional **remote HTTP/JSON + SSE** fallback:
+`efny-messages` is one process with two parts:
 
-1. **Embedded `grcs` Mode (Default)**
-   - Activated whenever `daemon_url` is unset (`None`).
-   - Embeds `grcs::Client` directly in-process: no separate daemon, `protoc`, OpenSSL, or Tokio runtime.
+1. **`BackendClient`, around an in-process `grcs::Client`**
+   - No separate daemon, `protoc`, OpenSSL, or Tokio runtime.
    - Owns Google Messages pairing (Gaia + BotGuard + UKEY2 P-256), request/media cryptography, chunked long-polling, SQLite WAL persistence (`grcs.db`), FTS5 search, ~4% fringe-trimmed avatar caching, SSRF-guarded OpenGraph link previews, and Bugle protocol workarounds (2-step `CREATE_RCS` group priming + `FAILURE_2`/`FAILURE_3` retry recovery).
    - Stores state under `$XDG_DATA_HOME/escapefromny-messages` or `~/.local/share/escapefromny-messages` (overridable via `data_dir` in `config.toml` or `EFNY_MESSAGES_DATA_DIR`), and transparently imports any existing `session.json` on first open.
-   - Bridges `grcs::Client::events_since(seq)` and `grcs::Client::subscribe()` directly into monotonic `DaemonEvent` updates for the UI.
+   - Bridges `grcs::Client::events_since(seq)` and `grcs::Client::subscribe()` directly into monotonic `BackendEvent` updates for the UI.
 
-2. **Remote HTTP/SSE Mode (Optional Fallback)**
-   - Activated by setting `daemon_url = "https://..."` in `~/.config/escapefromny-messages/config.toml` or `EFNY_MESSAGES_URL`.
-   - Routes all operations and `/v1/events?since=<seq>` SSE streaming through `HttpClient` (`ureq`, zero Tokio) with no shared filesystem assumptions.
-   - No server for it is included. The Go daemon it was written for was removed once `grcs` replaced it.
-
-3. **Desktop UI (Rust, GPUI 0.3)**
+2. **Desktop UI (Rust, GPUI 0.3)**
    - Styled to match `efny-settings` / `escapefromny/terminal` (libadwaita light/dark + GNOME accent colors via portal `SettingChanged`).
    - Zero Tokio. Uses `std::thread` and `async-channel`.
 
-### Portability Requirement
+Each machine runs on its own, with no central server. Between the two parts:
 
-Run self-contained locally per machine by default so no central server or separate daemon process is required. **If session handoff between machines ever gets annoying, pointing the client at a remote daemon later remains a one-line `daemon_url` config change**—same binary, same UI state model.
-
-Implications:
 - Media and avatars resolve through logical routes (`/v1/media/{id}`, `/v1/contacts/{id}/avatar`) rather than leaking local filesystem paths into UI views.
-- Monotonic `seq` event cursor so waking laptops or remote clients catch up cleanly.
+- A monotonic `seq` event cursor lets a laptop that wakes up catch up cleanly.
 - Connection state surfaced consistently (`connected`, `phone_offline`, `displaced`, `auth_expired`, `reconnecting`, `unpaired`).
 
 ## Auth & Session Handling

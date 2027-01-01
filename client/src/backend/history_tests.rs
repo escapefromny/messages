@@ -84,7 +84,7 @@ fn offline_history_pages_through_local_messages() {
     let dir = tempfile::tempdir().unwrap();
     let client = grcs::Client::open(grcs::Config::new(dir.path())).unwrap();
     store_messages(dir.path(), 1..=5);
-    let backend = BackendClient::embedded(client);
+    let backend = BackendClient::new(client);
     assert!(backend.sync_messages("c1", 50).unwrap().is_none());
     let newest = backend.fetch_messages("c1", 2).unwrap();
     let older = backend.fetch_older_messages(&newest[1], 2).unwrap();
@@ -96,13 +96,4 @@ fn offline_history_pages_through_local_messages() {
     assert_eq!(last.messages.len(), 1);
     let beyond = backend.fetch_older_messages(&last.messages[0], 2);
     assert!(beyond.is_err(), "only the phone knows whether the thread starts here");
-}
-
-#[test]
-fn remote_daemon_has_no_sync_or_older_pages() {
-    let backend = BackendClient::Remote(HttpClient::new("http://127.0.0.1:1"));
-    assert!(backend.sync_messages("c1", 50).unwrap().is_none());
-    let message = serde_json::from_value(serde_json::json!({"id": "1", "conversation_id": "c1"}));
-    let older = backend.fetch_older_messages(&message.unwrap(), 50).unwrap();
-    assert!(older.messages.is_empty());
 }

@@ -1,16 +1,16 @@
-//! Background connection starter and `events_since` + `subscribe` bridge for embedded `grcs`.
+//! Background connection starter and `events_since` + `subscribe` bridge for `grcs`.
 
 use std::time::Duration;
 
-use crate::api::DaemonEvent;
+use crate::api::BackendEvent;
 use crate::backend::mapper::map_sequenced_event;
 
 /// Starts relay synchronization when paired, replays persisted `grcs` events strictly after
-/// `initial_since`, and streams subsequent live events as `DaemonEvent`s until dropped.
-pub fn spawn_embedded_event_stream(
+/// `initial_since`, and streams subsequent live events as `BackendEvent`s until dropped.
+pub fn spawn_event_stream(
     client: grcs::Client,
     initial_since: u64,
-) -> async_channel::Receiver<DaemonEvent> {
+) -> async_channel::Receiver<BackendEvent> {
     let (tx, rx) = async_channel::unbounded();
     let sub = client.subscribe();
 
@@ -61,7 +61,7 @@ pub fn spawn_embedded_event_stream(
 fn flush_persisted_events(
     client: &grcs::Client,
     cursor: &mut u64,
-    tx: &async_channel::Sender<DaemonEvent>,
+    tx: &async_channel::Sender<BackendEvent>,
 ) -> bool {
     let Ok(persisted) = client.events_since(*cursor) else {
         return !tx.is_closed();
@@ -70,8 +70,8 @@ fn flush_persisted_events(
         if seq_evt.seq > *cursor {
             *cursor = seq_evt.seq;
         }
-        for daemon_evt in map_sequenced_event(seq_evt) {
-            if tx.send_blocking(daemon_evt).is_err() {
+        for evt in map_sequenced_event(seq_evt) {
+            if tx.send_blocking(evt).is_err() {
                 return false;
             }
         }

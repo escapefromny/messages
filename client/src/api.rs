@@ -1,4 +1,4 @@
-//! Normalized JSON DTOs mirroring `daemon/internal/api/types.go`.
+//! What the interface shows, and the events that change it.
 
 use serde::{Deserialize, Serialize};
 
@@ -60,12 +60,6 @@ pub struct Contact {
     pub avatar_hex: String,
     #[serde(default)]
     pub avatar_url: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ContactsResponse {
-    #[serde(default)]
-    pub contacts: Vec<Contact>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -199,18 +193,6 @@ pub struct Message {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ConversationsResponse {
-    #[serde(default)]
-    pub conversations: Vec<Conversation>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MessagesResponse {
-    #[serde(default)]
-    pub messages: Vec<Message>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SendMessageResult {
     #[serde(default)]
     pub tmp_id: String,
@@ -232,7 +214,7 @@ pub struct LinkPreview {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DaemonEvent {
+pub struct BackendEvent {
     pub seq: u64,
     #[serde(rename = "type")]
     pub kind: String,
