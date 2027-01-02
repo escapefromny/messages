@@ -38,6 +38,7 @@ pub fn only_digits(s: &str) -> String {
 pub fn render_new_message_pane(
     app: &MessagesApp,
     corners: Corners<Pixels>,
+    lights: Option<AnyElement>,
     cx: &mut Context<MessagesApp>,
 ) -> impl IntoElement {
     let p = &app.appearance.palette;
@@ -93,7 +94,8 @@ pub fn render_new_message_pane(
         .child(
             div()
                 .min_h(title_bar::HEIGHT)
-                .px(px(16.0))
+                .pl(px(16.0))
+                .pr(title_bar::right_inset(lights.is_some()))
                 .py(px(6.0))
                 .flex()
                 .items_center()
@@ -170,7 +172,8 @@ pub fn render_new_message_pane(
                             if show_picker { p.accent_bg } else { p.muted_fg },
                             p.window_fg,
                         )),
-                ),
+                )
+                .children(lights),
         )
         .when(is_group_draft, |el| {
             el.child(

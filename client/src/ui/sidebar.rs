@@ -23,14 +23,10 @@ pub fn render_sidebar(
     cx: &mut Context<MessagesApp>,
 ) -> impl IntoElement {
     let p = &app.appearance.palette;
-    let buttons = title_bar::left_buttons(window);
-    let lights = title_bar::traffic_lights(
-        &buttons,
-        window.is_window_active(),
-        title_bar::mouse_is_inside(window),
-        p.muted_fg,
-        |window, _| window.remove_window(),
-    );
+    let ends = efnyui::buttons::Ends::of(window, cx);
+    let lights = title_bar::window_buttons(&ends.left, p.is_dark(), window);
+    // Without buttons there, the title is as far in as the list is.
+    let inset = if lights.is_some() { title_bar::BUTTONS_INSET } else { px(14.0) };
     let search_raw = app.search_input.read(cx).value().to_string();
     let search_q = search_raw.trim().to_ascii_lowercase();
     let search_digits = only_digits(&search_q);
@@ -80,6 +76,7 @@ pub fn render_sidebar(
         .child(
             div()
                 .h(title_bar::HEIGHT)
+                .pl(inset)
                 .pr(px(10.0))
                 .flex()
                 .items_center()
@@ -96,7 +93,7 @@ pub fn render_sidebar(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(4.0))
+                        .gap(px(10.0))
                         .children(lights)
                         .child(
                             div()

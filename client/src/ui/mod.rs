@@ -210,6 +210,7 @@ impl MessagesApp {
             cx.notify();
         })
         .detach();
+        cx.observe_button_layout_changed(window, |_, _, cx| cx.notify()).detach();
         let rx_font = watch_font_family();
         cx.spawn(async move |this, cx| {
             while let Ok(next) = rx_font.recv().await {
@@ -459,7 +460,7 @@ impl Render for MessagesApp {
             .text_color(p.window_fg)
             .font_family(font)
             .child(sidebar::render_sidebar(self, corners, window, cx))
-            .child(thread::render_thread(self, corners, cx))
+            .child(thread::render_thread(self, corners, window, cx))
             .child(
                 div()
                     .id("sidebar-resize-handle")

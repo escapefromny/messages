@@ -1,8 +1,9 @@
 //! Right pane: thread header, status banner, and smooth-scrolling message list.
 
 use gpui::{
-    Context, Corners, ExternalPaths, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
-    ParentElement, Pixels, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
+    AnyElement, Context, Corners, ExternalPaths, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
+    ParentElement, Pixels, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder,
+    px,
 };
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::skeleton::Skeleton;
@@ -24,12 +25,15 @@ const TIME_DIVIDER_GAP_MS: i64 = 15 * 60 * 1000;
 pub fn render_thread(
     app: &MessagesApp,
     corners: Corners<Pixels>,
+    window: &Window,
     cx: &mut Context<MessagesApp>,
 ) -> impl IntoElement {
-    if app.composing_new {
-        return render_new_message_pane(app, corners, cx).into_any_element();
-    }
     let p = &app.appearance.palette;
+    let ends = efnyui::buttons::Ends::of(window, cx);
+    let lights = title_bar::window_buttons(&ends.right, p.is_dark(), window);
+    if app.composing_new {
+        return render_new_message_pane(app, corners, lights, cx).into_any_element();
+    }
     let active = app.active_conversation();
 
     div()
@@ -41,7 +45,7 @@ pub fn render_thread(
         .rounded_tr(corners.top_right)
         .rounded_br(corners.bottom_right)
         .bg(p.window_bg)
-        .child(render_header(app, active, corners))
+        .child(render_header(app, active, corners, lights))
         .when_some(render_status_banner(app, cx), |el, banner| el.child(banner))
         .child(
             div()
@@ -66,6 +70,7 @@ fn render_header(
     app: &MessagesApp,
     active: Option<&Conversation>,
     corners: Corners<Pixels>,
+    lights: Option<AnyElement>,
 ) -> impl IntoElement {
     let p = &app.appearance.palette;
     let title = active
@@ -75,7 +80,8 @@ fn render_header(
 
     div()
         .h(title_bar::HEIGHT)
-        .px(px(16.0))
+        .pl(px(16.0))
+        .pr(title_bar::right_inset(lights.is_some()))
         .flex()
         .items_center()
         .justify_between()
@@ -114,9 +120,13 @@ fn render_header(
         )
         .child(
             div()
+                .flex()
+                .items_center()
+                .gap(px(10.0))
                 .text_size(px(11.5))
                 .text_color(p.muted_fg)
-                .child(app.health.account.clone()),
+                .child(app.health.account.clone())
+                .children(lights),
         )
 }
 
