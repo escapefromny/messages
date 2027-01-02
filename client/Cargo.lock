@@ -2314,7 +2314,7 @@ dependencies = [
 [[package]]
 name = "gpui"
 version = "0.3.0"
-source = "git+https://github.com/escapefromny/gpui?rev=c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61#c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61"
+source = "git+https://github.com/escapefromny/gpui?rev=e017877932386b5e1a5afee7f64ee3e2ea7b2046#e017877932386b5e1a5afee7f64ee3e2ea7b2046"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -2335,7 +2335,7 @@ dependencies = [
  "gpui_refineable",
  "gpui_scheduler",
  "gpui_shared_string",
- "gpui_sum_tree 0.3.0 (git+https://github.com/escapefromny/gpui?rev=c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61)",
+ "gpui_sum_tree 0.3.0 (git+https://github.com/escapefromny/gpui?rev=e017877932386b5e1a5afee7f64ee3e2ea7b2046)",
  "gpui_util",
  "hdrhistogram",
  "heapless",
@@ -2498,7 +2498,7 @@ dependencies = [
 [[package]]
 name = "gpui-macros"
 version = "0.3.0"
-source = "git+https://github.com/escapefromny/gpui?rev=c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61#c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61"
+source = "git+https://github.com/escapefromny/gpui?rev=e017877932386b5e1a5afee7f64ee3e2ea7b2046#e017877932386b5e1a5afee7f64ee3e2ea7b2046"
 dependencies = [
  "heck 0.5.0",
  "proc-macro2",
@@ -2522,7 +2522,7 @@ dependencies = [
 [[package]]
 name = "gpui_bench_metrics"
 version = "0.3.0"
-source = "git+https://github.com/escapefromny/gpui?rev=c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61#c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61"
+source = "git+https://github.com/escapefromny/gpui?rev=e017877932386b5e1a5afee7f64ee3e2ea7b2046#e017877932386b5e1a5afee7f64ee3e2ea7b2046"
 dependencies = [
  "anyhow",
  "criterion",
@@ -2533,7 +2533,7 @@ dependencies = [
 [[package]]
 name = "gpui_derive_refineable"
 version = "0.3.0"
-source = "git+https://github.com/escapefromny/gpui?rev=c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61#c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61"
+source = "git+https://github.com/escapefromny/gpui?rev=e017877932386b5e1a5afee7f64ee3e2ea7b2046#e017877932386b5e1a5afee7f64ee3e2ea7b2046"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2543,7 +2543,7 @@ dependencies = [
 [[package]]
 name = "gpui_http_client"
 version = "0.3.0"
-source = "git+https://github.com/escapefromny/gpui?rev=c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61#c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61"
+source = "git+https://github.com/escapefromny/gpui?rev=e017877932386b5e1a5afee7f64ee3e2ea7b2046#e017877932386b5e1a5afee7f64ee3e2ea7b2046"
 dependencies = [
  "anyhow",
  "bytes",
@@ -2561,7 +2561,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform"
 version = "0.3.0"
-source = "git+https://github.com/escapefromny/gpui?rev=c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61#c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61"
+source = "git+https://github.com/escapefromny/gpui?rev=e017877932386b5e1a5afee7f64ee3e2ea7b2046#e017877932386b5e1a5afee7f64ee3e2ea7b2046"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -2576,7 +2576,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_apple"
 version = "0.3.0"
-source = "git+https://github.com/escapefromny/gpui?rev=c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61#c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61"
+source = "git+https://github.com/escapefromny/gpui?rev=e017877932386b5e1a5afee7f64ee3e2ea7b2046#e017877932386b5e1a5afee7f64ee3e2ea7b2046"
 dependencies = [
  "anyhow",
  "async-task",
@@ -2615,7 +2615,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_ios"
 version = "0.3.0"
-source = "git+https://github.com/escapefromny/gpui?rev=c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61#c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61"
+source = "git+https://github.com/escapefromny/gpui?rev=e017877932386b5e1a5afee7f64ee3e2ea7b2046#e017877932386b5e1a5afee7f64ee3e2ea7b2046"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -2636,7 +2636,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_linux"
 version = "0.3.0"
-source = "git+https://github.com/escapefromny/gpui?rev=c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61#c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61"
+source = "git+https://github.com/escapefromny/gpui?rev=e017877932386b5e1a5afee7f64ee3e2ea7b2046#e017877932386b5e1a5afee7f64ee3e2ea7b2046"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -2675,7 +2675,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_macos"
 version = "0.3.0"
-source = "git+https://github.com/escapefromny/gpui?rev=c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61#c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61"
+source = "git+https://github.com/escapefromny/gpui?rev=e017877932386b5e1a5afee7f64ee3e2ea7b2046#e017877932386b5e1a5afee7f64ee3e2ea7b2046"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -2714,7 +2714,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_web"
 version = "0.3.0"
-source = "git+https://github.com/escapefromny/gpui?rev=c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61#c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61"
+source = "git+https://github.com/escapefromny/gpui?rev=e017877932386b5e1a5afee7f64ee3e2ea7b2046#e017877932386b5e1a5afee7f64ee3e2ea7b2046"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -2744,7 +2744,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_windows"
 version = "0.3.0"
-source = "git+https://github.com/escapefromny/gpui?rev=c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61#c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61"
+source = "git+https://github.com/escapefromny/gpui?rev=e017877932386b5e1a5afee7f64ee3e2ea7b2046#e017877932386b5e1a5afee7f64ee3e2ea7b2046"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -2772,7 +2772,7 @@ dependencies = [
 [[package]]
 name = "gpui_refineable"
 version = "0.3.0"
-source = "git+https://github.com/escapefromny/gpui?rev=c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61#c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61"
+source = "git+https://github.com/escapefromny/gpui?rev=e017877932386b5e1a5afee7f64ee3e2ea7b2046#e017877932386b5e1a5afee7f64ee3e2ea7b2046"
 dependencies = [
  "gpui_derive_refineable",
 ]
@@ -2780,7 +2780,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_d3d11"
 version = "0.3.0"
-source = "git+https://github.com/escapefromny/gpui?rev=c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61#c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61"
+source = "git+https://github.com/escapefromny/gpui?rev=e017877932386b5e1a5afee7f64ee3e2ea7b2046#e017877932386b5e1a5afee7f64ee3e2ea7b2046"
 dependencies = [
  "anyhow",
  "etagere",
@@ -2796,7 +2796,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_wgpu"
 version = "0.3.0"
-source = "git+https://github.com/escapefromny/gpui?rev=c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61#c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61"
+source = "git+https://github.com/escapefromny/gpui?rev=e017877932386b5e1a5afee7f64ee3e2ea7b2046#e017877932386b5e1a5afee7f64ee3e2ea7b2046"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2823,7 +2823,7 @@ dependencies = [
 [[package]]
 name = "gpui_scheduler"
 version = "0.3.0"
-source = "git+https://github.com/escapefromny/gpui?rev=c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61#c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61"
+source = "git+https://github.com/escapefromny/gpui?rev=e017877932386b5e1a5afee7f64ee3e2ea7b2046#e017877932386b5e1a5afee7f64ee3e2ea7b2046"
 dependencies = [
  "async-task",
  "backtrace",
@@ -2838,7 +2838,7 @@ dependencies = [
 [[package]]
 name = "gpui_shared_string"
 version = "0.3.0"
-source = "git+https://github.com/escapefromny/gpui?rev=c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61#c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61"
+source = "git+https://github.com/escapefromny/gpui?rev=e017877932386b5e1a5afee7f64ee3e2ea7b2046#e017877932386b5e1a5afee7f64ee3e2ea7b2046"
 dependencies = [
  "schemars",
  "serde",
@@ -2858,7 +2858,7 @@ dependencies = [
 [[package]]
 name = "gpui_sum_tree"
 version = "0.3.0"
-source = "git+https://github.com/escapefromny/gpui?rev=c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61#c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61"
+source = "git+https://github.com/escapefromny/gpui?rev=e017877932386b5e1a5afee7f64ee3e2ea7b2046#e017877932386b5e1a5afee7f64ee3e2ea7b2046"
 dependencies = [
  "heapless",
  "rayon",
@@ -2867,7 +2867,7 @@ dependencies = [
 [[package]]
 name = "gpui_util"
 version = "0.3.0"
-source = "git+https://github.com/escapefromny/gpui?rev=c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61#c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61"
+source = "git+https://github.com/escapefromny/gpui?rev=e017877932386b5e1a5afee7f64ee3e2ea7b2046#e017877932386b5e1a5afee7f64ee3e2ea7b2046"
 dependencies = [
  "anyhow",
  "log",

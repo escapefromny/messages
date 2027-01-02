@@ -54,6 +54,6 @@ uuid = { version = "1", features = ["v4"] }
 # (https://github.com/zed-industries/gpui/issues/56), from where the desktop
 # repository has it. Goes once a release has that.
 [patch.crates-io]
-gpui = { git = "https://github.com/escapefromny/gpui", rev = "c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61" }
-gpui_platform = { git = "https://github.com/escapefromny/gpui", rev = "c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61" }
-gpui_platform_linux = { git = "https://github.com/escapefromny/gpui", rev = "c1dc5eb0798fa7932ffd08c5f24c6eccef06cf61" }
+gpui = { git = "https://github.com/escapefromny/gpui", rev = "e017877932386b5e1a5afee7f64ee3e2ea7b2046" }
+gpui_platform = { git = "https://github.com/escapefromny/gpui", rev = "e017877932386b5e1a5afee7f64ee3e2ea7b2046" }
+gpui_platform_linux = { git = "https://github.com/escapefromny/gpui", rev = "e017877932386b5e1a5afee7f64ee3e2ea7b2046" }
