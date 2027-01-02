@@ -22,6 +22,7 @@ print_stderr = "warn"
 [dependencies]
 anyhow = "1"
 async-channel = "2"
+efnyui = { path = "../../desktop/crates/efnyui" }
 gpui = "0.3"
 gpui-component = "1.1.0"
 gpui_platform = { version = "0.3", features = ["font-kit", "wayland"] }

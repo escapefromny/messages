@@ -1,7 +1,7 @@
 //! Native Linux SMS/RCS client powered by GPUI 0.3 and `grcs`.
 
-mod adwaita;
 mod api;
+mod appearance;
 mod backend;
 mod config;
 mod pair;
@@ -28,7 +28,13 @@ use crate::ui::MessagesApp;
 use crate::window_frame::WindowFrame;
 use crate::window_state::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, UiState};
 
+/// Says on stderr what went wrong.
+fn say(what: std::fmt::Arguments<'_>) {
+    let _ = writeln!(io::stderr(), "efny-messages: {what}");
+}
+
 fn main() -> ExitCode {
+    efnyui::theme::answer();
     let cfg = Config::load();
     let cli_args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(result) = pair::maybe_run_cli(&cli_args, &cfg) {
@@ -52,8 +58,8 @@ fn main() -> ExitCode {
     let ui_state = UiState::load();
     gpui_platform::application().run(move |cx: &mut App| {
         gpui_component::init(cx);
-        let init_palette = adwaita::read_appearance().palette;
-        theme_sync::apply(&init_palette, cx);
+        efnyui::theme::follow(say, cx);
+        theme_sync::apply(&efnyui::theme::Theme::get(cx).into(), cx);
 
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {

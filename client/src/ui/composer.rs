@@ -46,7 +46,7 @@ pub fn render_composer(
         .pt(px(12.0))
         .pb(px(14.0))
         .rounded_br(corners.bottom_right)
-        .bg(p.view_bg.opacity(0.84))
+        .bg(p.window_bg.opacity(0.84))
         .flex()
         .flex_col()
         .gap(px(8.0))
@@ -135,7 +135,7 @@ pub fn render_composer(
                         .rounded(px(20.0))
                         .border_1()
                         .border_color(p.input_border)
-                        .bg(p.view_bg.opacity(0.92))
+                        .bg(p.window_bg.opacity(0.92))
                         // The text lets this through when it has nothing left to delete.
                         .on_action(cx.listener(|this, _: &Backspace, _, cx| {
                             if let Some(last) = this.draft().attachments.len().checked_sub(1) {

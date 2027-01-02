@@ -72,9 +72,9 @@ pub fn render_context_menu(app: &MessagesApp, cx: &mut Context<MessagesApp>) -> 
                     .min_w(px(236.0))
                     .p(px(6.0))
                     .rounded(px(12.0))
-                    .bg(p.card_bg)
+                    .bg(p.popover_bg)
                     .border_1()
-                    .border_color(p.card_border)
+                    .border_color(p.popover_border)
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
@@ -89,7 +89,7 @@ pub fn render_context_menu(app: &MessagesApp, cx: &mut Context<MessagesApp>) -> 
                             .justify_between()
                             .gap(px(2.0))
                             .border_b_1()
-                            .border_color(p.row_separator)
+                            .border_color(p.popover_border)
                             .children(reaction_items),
                     )
                     .child({
@@ -100,7 +100,7 @@ pub fn render_context_menu(app: &MessagesApp, cx: &mut Context<MessagesApp>) -> 
                             .py(px(6.0))
                             .rounded(px(6.0))
                             .text_size(px(13.0))
-                            .text_color(p.window_fg)
+                            .text_color(p.popover_fg)
                             .cursor_pointer()
                             .hover(|s| s.bg(p.accent_bg).text_color(p.accent_fg))
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -117,7 +117,7 @@ pub fn render_context_menu(app: &MessagesApp, cx: &mut Context<MessagesApp>) -> 
                                 .py(px(6.0))
                                 .rounded(px(6.0))
                                 .text_size(px(13.0))
-                                .text_color(p.window_fg)
+                                .text_color(p.popover_fg)
                                 .cursor_pointer()
                                 .hover(|s| s.bg(p.accent_bg).text_color(p.accent_fg))
                                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -138,7 +138,7 @@ pub fn render_context_menu(app: &MessagesApp, cx: &mut Context<MessagesApp>) -> 
                                 .py(px(6.0))
                                 .rounded(px(6.0))
                                 .text_size(px(13.0))
-                                .text_color(p.window_fg)
+                                .text_color(p.popover_fg)
                                 .cursor_pointer()
                                 .hover(|s| s.bg(p.accent_bg).text_color(p.accent_fg))
                                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -148,7 +148,7 @@ pub fn render_context_menu(app: &MessagesApp, cx: &mut Context<MessagesApp>) -> 
                                 .child("Open Image"),
                         )
                     })
-                    .child(div().my(px(2.0)).h(px(1.0)).bg(p.row_separator))
+                    .child(div().my(px(2.0)).h(px(1.0)).bg(p.popover_border))
                     .child({
                         let del_id = msg_id.clone();
                         div()

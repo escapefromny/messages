@@ -40,7 +40,7 @@ pub fn render_thread(
         .flex_col()
         .rounded_tr(corners.top_right)
         .rounded_br(corners.bottom_right)
-        .bg(p.view_bg)
+        .bg(p.window_bg)
         .child(render_header(app, active, corners))
         .when_some(render_status_banner(app, cx), |el, banner| el.child(banner))
         .child(
@@ -80,9 +80,6 @@ fn render_header(
         .items_center()
         .justify_between()
         .rounded_tr(corners.top_right)
-        .bg(p.headerbar_bg)
-        .border_b_1()
-        .border_color(p.headerbar_border)
         .on_mouse_down(MouseButton::Left, |event: &MouseDownEvent, window, _| {
             if event.click_count == 2 {
                 title_bar::double_click(window);
@@ -99,7 +96,7 @@ fn render_header(
                     div()
                         .text_size(px(14.0))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(p.headerbar_fg)
+                        .text_color(p.title_fg)
                         .child(title),
                 )
                 .when_some(badge, |el, label| {

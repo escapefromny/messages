@@ -1,10 +1,10 @@
-//! Maps our GNOME libadwaita [`Palette`] into `gpui_component::Theme` so every
-//! kit control renders with authentic light/dark + system accent colors.
+//! Maps our [`Palette`] into `gpui_component::Theme` so every
+//! kit control renders with the desktop's own colors.
 
 use gpui::App;
 use gpui_component::{Theme, ThemeMode};
 
-use crate::adwaita::Palette;
+use crate::appearance::Palette;
 
 pub fn apply(p: &Palette, cx: &mut App) {
     let mode = if p.is_dark() {
@@ -16,10 +16,10 @@ pub fn apply(p: &Palette, cx: &mut App) {
 
     let theme = Theme::global_mut(cx);
     let c = &mut theme.colors;
-    c.background = p.view_bg;
-    c.foreground = p.view_fg;
-    c.popover = p.card_bg;
-    c.popover_foreground = p.window_fg;
+    c.background = p.window_bg;
+    c.foreground = p.window_fg;
+    c.popover = p.popover_bg;
+    c.popover_foreground = p.popover_fg;
     c.border = p.card_border;
     c.input = p.input_border;
 
@@ -33,7 +33,7 @@ pub fn apply(p: &Palette, cx: &mut App) {
     c.primary_active = primary_active;
 
     c.secondary = p.card_bg;
-    c.secondary_foreground = p.view_fg;
+    c.secondary_foreground = p.window_fg;
     c.secondary_hover = p.card_hover;
     c.secondary_active = p.card_hover;
 

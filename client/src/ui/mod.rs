@@ -1,4 +1,4 @@
-//! Root GPUI view wiring libadwaita appearance, backend calls, and live events.
+//! Root GPUI view wiring the desktop's appearance, backend calls, and live events.
 
 mod actions;
 mod anchored_rows;
@@ -35,8 +35,8 @@ use gpui::{
 };
 use gpui_component::input::{InputEvent, InputState, TextareaState};
 
-use crate::adwaita::{Appearance, read_appearance, watch_appearance};
 use crate::api::{Contact, Conversation, Health, LinkPreview, Message};
+use crate::appearance::{Appearance, read_font_family, watch_font_family};
 use crate::backend::BackendClient;
 use crate::window_state::{UiState, clamp_sidebar_width};
 
@@ -122,7 +122,10 @@ impl MessagesApp {
     ) -> Self {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
-        let appearance = read_appearance();
+        let appearance = Appearance {
+            palette: efnyui::theme::Theme::get(cx).into(),
+            font_family: read_font_family(),
+        };
         let composer = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(1, 5)
@@ -201,14 +204,18 @@ impl MessagesApp {
             focus_handle,
         };
 
-        let rx_theme = watch_appearance();
+        cx.observe_global::<efnyui::theme::Theme>(|app, cx| {
+            app.appearance.palette = efnyui::theme::Theme::get(cx).into();
+            crate::theme_sync::apply(&app.appearance.palette, cx);
+            cx.notify();
+        })
+        .detach();
+        let rx_font = watch_font_family();
         cx.spawn(async move |this, cx| {
-            while let Ok(next) = rx_theme.recv().await {
+            while let Ok(next) = rx_font.recv().await {
                 if this
                     .update(cx, |app, cx| {
-                        let pal = next.palette;
-                        app.appearance = next;
-                        crate::theme_sync::apply(&pal, cx);
+                        app.appearance.font_family = next;
                         cx.notify();
                     })
                     .is_err()
@@ -389,6 +396,7 @@ impl Render for MessagesApp {
             self.composer
                 .update(cx, |input, cx| input.set_placeholder(desired_ph, window, cx));
         }
+        self.appearance.palette.in_use(window.is_window_active());
         let p = &self.appearance.palette;
         let font = self.appearance.font_family.clone();
         let frame = crate::window_frame::WindowFrame::of(window);

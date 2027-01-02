@@ -85,8 +85,6 @@ pub fn render_sidebar(
                 .items_center()
                 .justify_between()
                 .rounded_tl(corners.top_left)
-                .border_b_1()
-                .border_color(p.headerbar_border)
                 .on_mouse_down(MouseButton::Left, |event: &MouseDownEvent, window, _| {
                     if event.click_count == 2 {
                         title_bar::double_click(window);
@@ -104,7 +102,7 @@ pub fn render_sidebar(
                             div()
                                 .text_size(px(14.0))
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(p.headerbar_fg)
+                                .text_color(p.title_fg)
                                 .child("Messages"),
                         ),
                 )
@@ -143,9 +141,7 @@ pub fn render_sidebar(
                         .px(px(10.0))
                         .py(px(4.0))
                         .rounded(px(8.0))
-                        .bg(p.card_bg)
-                        .border_1()
-                        .border_color(p.card_border)
+                        .bg(p.input_bg)
                         .flex()
                         .items_center()
                         .gap(px(6.0))
@@ -255,11 +251,6 @@ fn render_row(
 ) -> impl IntoElement + use<> {
     let p = &app.appearance.palette;
     let selected = app.selected_id.as_deref() == Some(conv.id.as_str());
-    let bg = if selected {
-        p.sidebar_selected
-    } else {
-        p.sidebar_bg
-    };
     let avatar_bg = parse_hex_color(conv.resolved_avatar_hex(), p.accent_bg);
     let avatar_url = conv.resolved_avatar_url();
     let avatar_img = (!avatar_url.is_empty())
@@ -282,12 +273,12 @@ fn render_row(
         .flex()
         .items_center()
         .gap(px(10.0))
-        .bg(bg)
+        .when(selected, |el| el.bg(p.sidebar_selected))
         .hover(|s| {
             if selected {
                 s
             } else {
-                s.bg(p.card_hover)
+                s.bg(p.sidebar_hover)
             }
         })
         .cursor_pointer()
@@ -347,7 +338,7 @@ fn render_row(
                                 .min_w_0()
                                 .truncate()
                                 .text_size(px(12.0))
-                                .text_color(if typing { p.accent_bg } else { p.muted_fg })
+                                .text_color(if typing { p.accent_text } else { p.muted_fg })
                                 .child(if typing {
                                     "Typing...".to_owned()
                                 } else {

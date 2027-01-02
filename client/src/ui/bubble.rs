@@ -45,7 +45,7 @@ pub fn render_bubble(
             bubble_bg.l = (bubble_bg.l - 0.05).max(0.0);
         }
     }
-    let bubble_fg = if msg.from_me { p.accent_fg } else { p.view_fg };
+    let bubble_fg = if msg.from_me { p.accent_fg } else { p.window_fg };
     let msg_id_click = msg.id.clone();
     let msg_id_ctx = msg.id.clone();
     let image_url_dbl = context_menu::first_image_url(msg);
@@ -88,7 +88,7 @@ pub fn render_bubble(
                 .flex_col()
                 .gap(px(4.0))
                 .when(!msg.text.is_empty(), |el| {
-                    let link_color = if msg.from_me { p.accent_fg } else { p.accent_bg };
+                    let link_color = if msg.from_me { p.accent_fg } else { p.accent_text };
                     el.child(links::render_linkified_text(&msg.id, &msg.text, link_color))
                 })
                 .when_some(links::render_link_preview_card(app, msg), |el, card| {
@@ -152,7 +152,7 @@ pub fn render_bubble(
                                 .border_1()
                                 .border_color(p.card_border)
                                 .text_size(px(11.5))
-                                .text_color(p.view_fg)
+                                .text_color(p.window_fg)
                                 .child(format!("{} {}", r.emoji, r.count))
                         })),
                 )
@@ -290,7 +290,7 @@ fn render_reply_card(app: &MessagesApp, msg: &Message) -> impl IntoElement {
                             .truncate()
                             .text_size(px(11.5))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(p.view_fg)
+                            .text_color(p.window_fg)
                             .child(author),
                     )
                 })
@@ -302,7 +302,7 @@ fn render_reply_card(app: &MessagesApp, msg: &Message) -> impl IntoElement {
                         .text_color(if has_media && preview == "Image" {
                             p.muted_fg
                         } else {
-                            p.view_fg.opacity(0.9)
+                            p.window_fg.opacity(0.9)
                         })
                         .when(has_media && preview == "Image", |el| el.italic())
                         .child(preview),

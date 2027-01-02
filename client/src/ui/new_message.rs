@@ -64,7 +64,7 @@ pub fn render_new_message_pane(
                 .items_center()
                 .gap(px(5.0))
                 .text_size(px(12.5))
-                .text_color(p.view_fg)
+                .text_color(p.window_fg)
                 .child(label)
                 .child(
                     div()
@@ -89,7 +89,7 @@ pub fn render_new_message_pane(
         .flex_col()
         .rounded_tr(corners.top_right)
         .rounded_br(corners.bottom_right)
-        .bg(p.view_bg)
+        .bg(p.window_bg)
         .child(
             div()
                 .min_h(title_bar::HEIGHT)
@@ -99,9 +99,8 @@ pub fn render_new_message_pane(
                 .items_center()
                 .gap(px(8.0))
                 .rounded_tr(corners.top_right)
-                .bg(p.headerbar_bg)
                 .border_b_1()
-                .border_color(p.headerbar_border)
+                .border_color(p.row_separator)
                 .on_mouse_down(MouseButton::Left, |event: &MouseDownEvent, window, _| {
                     if event.click_count == 2 {
                         title_bar::double_click(window);
@@ -178,9 +177,8 @@ pub fn render_new_message_pane(
                 div()
                     .px(px(16.0))
                     .py(px(6.0))
-                    .bg(p.headerbar_bg)
                     .border_b_1()
-                    .border_color(p.headerbar_border)
+                    .border_color(p.row_separator)
                     .child(
                         Input::new(&app.group_name_input)
                             .appearance(false)
@@ -223,9 +221,9 @@ fn render_dropdown(
         .overflow_y_scroll()
         .p(px(6.0))
         .rounded(px(10.0))
-        .bg(p.card_bg)
+        .bg(p.popover_bg)
         .border_1()
-        .border_color(p.card_border)
+        .border_color(p.popover_border)
         .flex()
         .flex_col()
         .gap(px(2.0))
@@ -244,7 +242,7 @@ fn render_dropdown(
                     .cursor_pointer()
                     .hover(|s| s.bg(p.card_hover))
                     .text_size(px(13.0))
-                    .text_color(p.accent_bg)
+                    .text_color(p.accent_text)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.add_draft_recipient(raw_target.clone(), raw_target.clone(), window, cx);
                     }))
@@ -280,9 +278,9 @@ fn render_picker_popover(
         .overflow_y_scroll()
         .p(px(6.0))
         .rounded(px(10.0))
-        .bg(p.card_bg)
+        .bg(p.popover_bg)
         .border_1()
-        .border_color(p.card_border)
+        .border_color(p.popover_border)
         .flex()
         .flex_col()
         .gap(px(2.0))
@@ -400,7 +398,7 @@ pub fn render_contact_row(
                         .truncate()
                         .text_size(px(13.0))
                         .font_weight(gpui::FontWeight::MEDIUM)
-                        .text_color(p.view_fg)
+                        .text_color(p.window_fg)
                         .child(display),
                 )
                 .when(!sub.is_empty(), |el| {
@@ -408,7 +406,7 @@ pub fn render_contact_row(
                         div()
                             .truncate()
                             .text_size(px(11.5))
-                            .text_color(p.accent_bg)
+                            .text_color(p.accent_text)
                             .child(sub),
                     )
                 }),

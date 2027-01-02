@@ -11,10 +11,12 @@ break it.
 
 ## Build
 
-`grcs` is expected next to this repository:
+`grcs` and `desktop`, which has the library for the desktop's colours, are expected next to this
+repository:
 
 ```sh
 git clone https://github.com/escapefromny/grcs
+git clone https://github.com/escapefromny/desktop
 git clone https://github.com/escapefromny/messages
 cd messages
 ./install.sh             # debug build for local development

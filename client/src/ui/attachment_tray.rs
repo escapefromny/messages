@@ -138,13 +138,13 @@ pub(crate) fn render_drop_hint(app: &MessagesApp) -> impl IntoElement {
                 .border_2()
                 .border_dashed()
                 .border_color(p.accent_bg)
-                .bg(p.view_bg.opacity(0.84))
+                .bg(p.window_bg.opacity(0.84))
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_size(px(15.0))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(p.accent_bg)
+                .text_color(p.accent_text)
                 .child("Drop to attach"),
         )
 }

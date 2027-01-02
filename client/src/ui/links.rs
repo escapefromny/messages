@@ -202,7 +202,7 @@ fn build_card(app: &MessagesApp, msg_id: &str, preview: &LinkPreview) -> AnyElem
                         div()
                             .text_size(px(12.5))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(p.view_fg)
+                            .text_color(p.window_fg)
                             .child(preview.title.clone()),
                     )
                 })
